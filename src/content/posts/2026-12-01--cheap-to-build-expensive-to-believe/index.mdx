@@ -1,0 +1,149 @@
+---
+title: "Cheap to Build, Expensive to Believe"
+subTitle: "AI cut the cost of writing software. Knowing whether the output is right now comes with a token bill, a review queue, and somebody on call for the evals."
+date: 2026-12-01
+tags: [ai, llm, evals, testing, production, cost, observability, agents]
+category: AI
+subCategory: Engineering
+draft: true
+popularity: 0.8
+related:
+  - llm-evals-are-broken
+  - auto-tune-your-llm-judge
+  - no-fate-but-what-we-bill
+---
+
+Feature planning comes down to two questions. How hard is it to build? Where will it break?
+
+Nobody asks the third one: what will it cost to know it works?
+
+It never made the agenda because the answer was always "basically nothing." You wrote tests, they passed, you shipped.
+
+Everyone has noticed that AI made building cheaper. Fewer people have noticed where the cost went. It went to that third question.
+
+## The oracle used to be free
+
+Testers have a name for the thing that decides whether an output is correct: the **oracle**. In deterministic software it's a line of code. `add(2, 2)` returns `4`. The invoice total equals the sum of its line items. You write the expected value once and the machine compares against it forever.
+
+Even our worst tests were cheap. Remember the Cypress end-to-end test that took eight minutes and failed every other run? Everyone hated it. It also cost pennies of compute. The real price was time: the pipeline that ate the afternoon, the hotfix stuck behind a red build, the pile of low-value tests nobody dared delete.
+
+But when it finally went green, you knew what green meant.
+
+Now ask a model to summarize a support thread or draft a refund reply. What's the expected value? There isn't one. There's a range of acceptable answers, a bigger range of plausible wrong ones, and a border that moves depending on who's reading.
+
+So the oracle becomes a judgment. A person makes it, or a model does, or a heuristic approximates one of them. Each of those charges per check, and charges again whenever the prompt, the model, or the traffic changes.
+
+You pay for the build once. Verification is a subscription.
+
+## The humans didn't leave
+
+Sometimes the check is still cheap: a schema, a regex, a SQL parser. More often it's people tuning prompts, people attacking the system, annotation queues, and LLM judges grading other LLMs.
+
+That's a strange kind of automation. The humans moved from writing the code to checking what the code machine produced.
+
+And the loop never closes. A failure surfaces that the machine can't fix. A human diagnoses it and writes a precise correction, or a new measure that catches it next time. The measure joins the suite. Then the next failure arrives.
+
+## One input, eight calls
+
+Each new measure is cheap to add, and nothing pushes back. Here's how that plays out for a support-reply assistant. This is **illustrative arithmetic**, not data from a real system.
+
+On launch day, one call rewrites the query and one drafts the answer. A judge checks grounding, and 10% of drafts get rejected and retried.
+
+```text
+calls per request, launch day
+
+  rewrite + draft            2.0
+  grounding judge            1.0
+  10% retry (draft + judge)  0.2
+                            -----
+                             3.2
+```
+
+One quarter later there's been a tone incident, a refund-policy incident, a leaked ticket ID, and a jailbreak. Each one got a judge, including the ticket ID, because the agent wrote a judge faster than anyone wrote a regex. More judges reject more drafts, so say retries hit 20%.
+
+```text
+calls per request, one quarter later
+
+  injection classifier       1.0
+  rewrite + draft            2.0
+  4 output judges            4.0
+  20% retry (draft + 4)      1.0
+                            -----
+                             8.0
+```
+
+That's 2.5x the calls for a product that does exactly what it did at launch. Nobody decided to make it 2.5x more expensive. Four reasonable incident responses did.
+
+The human side is worse. Assume 50,000 requests a day, with 1% routed to an annotation queue at 90 seconds an item. That's 12.5 hours of review every day. More than one full-time person, forever, reading model output, and none of it shows up on the model invoice.
+
+A [swarm doesn't need to be malicious](/no-fate-but-what-we-bill) to run up the bill. It only needs nobody counting.
+
+## The new pyramid
+
+The old testing pyramid sorted tests by speed. This one sorts checks by cost per verdict.
+
+```text
+             /\
+            /  \     humans: calibrate,
+           /    \    attack, find new failures
+          /------\
+         / strong \   nightly,
+        /  judges  \  sampled production
+       /------------\
+      / cheap judges \  PR gate,
+     /                \ high-risk inline
+    /------------------\
+   /   deterministic    \ every request,
+  /       checks         \ every PR
+ /------------------------\
+```
+
+The base is wide because it's nearly free and fully trustworthy. Each layer up costs more and buys judgment the layer below can't provide.
+
+Here's what the old pyramid didn't have. Each layer borrows its trust from the one above it. A cheap judge is only as good as its measured agreement with a strong one, and a strong one only as good as its agreement with human labels. A judge nobody has [scored against human verdicts](/auto-tune-your-llm-judge) is a random number generator with good grammar.
+
+Every step down trades confidence for cost. That's a fine trade when you know the exchange rate.
+
+Teams get in trouble when the pyramid inverts: judges on every request, and humans grading volume when they should be calibrating judges.
+
+## Run less, on purpose
+
+Most of the fix is scheduling. Not every check needs to run on every request, and not every check needs to block a deploy.
+
+| Where | What runs |
+|---|---|
+| Every request | Deterministic checks, plus one guard for the failure you can't ship |
+| PR gate | Small pinned golden set, cheap judges |
+| Nightly | Full suite, strong judges, repeated runs |
+| Sampled prod | Judge panel on a stratified sample |
+| Human queue | Disagreements and new failure types |
+
+**Inline checks have to earn the multiplication.** A per-request check costs `traffic x price` forever. Grounding on a medical answer, maybe. Tone, almost never. Measure tone on a sample and fix it in the prompt.
+
+**The gate has to be fast and boring.** If it takes forty minutes and flips verdicts on rerun, people rerun until it's green. That's the Cypress problem again at a higher hourly rate.
+
+**Sample for the precision you need.** To pin a failure rate near 2%, give or take a point, at 95% confidence, you need about 750 samples. At 50,000 requests a day that's 1.5% of traffic. A flat 5% sample buys precision nobody asked for.
+
+Then prune. Every measure should carry an owner, a cost per day, and the date it last caught a real failure that nothing else caught. On a schedule:
+
+- **Delete** what hasn't caught anything in a quarter.
+- **Demote** from inline to gate to nightly to sampled when the failure is rare or cheap to ship.
+- **Replace** judges with code whenever the failure can be described exactly. The leaked ticket ID needed a regex.
+
+And set a verification budget per request, the way you'd set a performance budget for a page. When a new measure wants in, something else gets demoted or deleted. [Start with the golden set](/llm-evals-are-broken) and make everything after it justify its place.
+
+## "Models will grade themselves soon"
+
+Partly true already. Models write tests well, and judges keep improving.
+
+But cheap test authoring mostly produces a lot of tests. Generated tests check that the code does what the code does until someone decides what it should do. And a model grading model output still has to be calibrated against something other than itself, or you're measuring agreement and calling it correctness.
+
+Maybe future models will calibrate their own judges and pick the right checks for each change. I wouldn't put it on a roadmap yet.
+
+## Somebody has to own this
+
+It's a different skill from writing the feature. It means turning "the bot was weird with that customer" into a measure narrow enough to catch that failure without flagging ten thousand fine answers. It means knowing enough statistics to tell judge noise from a real regression. And it means deleting a safety check, with evidence, and defending the deletion.
+
+An agent will happily generate forty judges for you. It won't tell you which thirty-five to turn off.
+
+So add a column to the planning doc, next to the build estimate: what it costs, every week, to know this feature is still right. If nobody in the room can fill it in, nobody has priced the feature yet.
