@@ -1,0 +1,106 @@
+---
+title: "The table we can't show you"
+subTitle: "We benchmarked every serious document-parsing API we could pay for. Half the results are under black bars, because the vendors' terms say so. Ours say the opposite."
+date: 2026-12-05
+tags: [ai, evals, benchmarks, document-ai, ocr, pdf, docslurp, terms-of-service]
+category: Thoughts
+subCategory: AI
+draft: true
+popularity: 0.7
+related:
+  - llm-evals-are-broken
+  - auto-tune-your-llm-judge
+  - make-it-cheaper-go-brrr
+---
+
+{/* DRAFT. Do not publish until every item here is done, then delete this comment.
+
+1. DocSlurp's terms must allow benchmarking first. The change is drafted but not merged
+   or legally reviewed. Until it ships, the "Benchmark us" section is a promise our own
+   terms contradict, and the post becomes the punchline. Fill in the terms link after.
+2. The black bars stay total. No first letters, brand colors, name-length bars, logos,
+   "guess who" legends, or verbatim clause quotes (an exact quote is searchable and
+   identifies the vendor). Keep vendor names out of alt text, filenames, URLs, metadata
+   and social cards too. Masking names while publishing their numbers may still breach
+   the clauses, so the numbers stay masked as well.
+   The prose leaks a few rival quality results anyway: "within about a point of the top",
+   "several rivals scored a flat 100", "about five points on scanned pages", "79.2 for the
+   strongest rival". Each one is still a published result of a masked vendor. Cut them or
+   clear them. Price ratios come from public list prices, so they are lower risk.
+3. Re-verify before publishing:
+   - Which vendors' terms restrict published benchmarks. Three were confirmed; two more
+     arms were never re-read, which is why every rival row is masked.
+   - The DeWitt clause history against a primary source.
+   - Every DocSlurp number against a fresh run on the release that is live on publish day.
+     Numbers below are from the 2026-12-05 production runs (645-page sample, scorer v4).
+     Smartest speed was measured while another large benchmark shared production.
+   - The batch throughput claim needs the large-upload scale bench numbers.
+4. The public harness link must exist, in OSS, with no private details.
+*/}
+
+We ran every serious document-parsing API we could pay for against the same 645 pages. Same PDFs, same scorer, same week. Textbooks, government forms, financial reports, scanned pages, ugly tables, worse math.
+
+Here are the results.
+
+| Parser | Pages per $1 | Quality | Tables | Math | Scanned pages |
+|---|---:|---:|---:|---:|---:|
+| **DocSlurp Smartest** | **2,637** | **84.1** | **97.8** | **90.8** | **84.6** |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+
+Riveting stuff.
+
+Those black bars aren't a rendering bug. Several of the vendors we tested have a clause in their terms that boils down to: *you may not publish benchmarks, performance tests, or competitive analysis of our service without our written permission.*
+
+So I can't show you numbers we paid for, measured on documents we're allowed to use, through APIs that happily billed us. The vendors would rather you learn how they handle your documents from their marketing page.
+
+Full disclosure, since this whole post is about disclosure: I build [DocSlurp](https://docslurp.io). The bold row is ours. Grade accordingly.
+
+## This has a name
+
+It's called a **DeWitt clause**. The story goes like this: in the early 1980s, database researcher David DeWitt published a careful, reproducible benchmark. One vendor came out of it looking bad. The vendor's response was not a faster database. It was a license term banning anyone from publishing benchmarks of it.
+
+Forty years later, document AI vendors are running the same play.
+
+I get the instinct. Benchmarks are easy to rig, and a lazy one can do real damage to a product that didn't deserve it. But the fix for a bad benchmark is a better benchmark: publish the method, publish the harness, let people rerun it and argue about the scorer. A gag clause doesn't make anyone's benchmark better. It just makes it smaller and quieter.
+
+If your parser is the best, a benchmark ban is the last thing you need. If it isn't, it's the first.
+
+## Benchmark us. Please.
+
+DocSlurp is taking the opposite position, in writing:
+
+- **Test it on anything.** Your documents, public benchmarks, adversarial PDFs you built specifically to make us cry.
+- **Publish what you find.** Wins, losses, embarrassing screenshots. No permission, no review, no "please contact sales."
+- **Compare us with anyone.** Name us. Put us in whatever table you like, next to whoever you like.
+- **Tell us, if you feel like it.** Before you publish or after. If you found a bug, we'll fix it and say so in public. Telling us is optional too.
+
+It's in [the terms](https://docslurp.io/terms#benchmarking), not just this post.
+
+## Our numbers, including the bad ones
+
+Somebody has to go first. Here's what our own measurements say, with the losses left in. All numbers are from production runs on December 5, 2026.
+
+**Where we're strong**
+
+- **Price.** Text does **50,000 pages per $1**. Auto, which also reads scanned pages, does about **26,000**. Smartest, with vision on every page, does about **2,600**. That's 2.6× the pages per dollar of the cheapest rival we tested, and 10× to nearly 100× most of the field.
+- **Quality per dollar.** Smartest lands within about a point of the top quality scores in the table. The parsers that edge it out cost between 2.6× and nearly 100× more per page.
+- **Tables.** Smartest went from 84.4 to **97.8** on our table set in one release. More on that below.
+- **Math on born-digital pages.** On textbook pages with a real text layer, Smartest scored **94.6** on math against **79.2** for the strongest rival.
+
+**Where we're behind (for now)**
+
+- **Tables, still.** 97.8 is good. Several rivals scored a flat 100. We know where the last two points are hiding.
+- **Scanned pages.** The best rival beats us by about five points on single scanned pages.
+- **Single-request latency.** Send one page and wait, and most of these services answer faster than we do. DocSlurp is built for big uploads with lots of pages in flight, so the comparison that matters to us is whole-upload throughput. [Scale numbers to come.]
+- **Our cheap tiers on scans.** Text skips scanned pages by design, and Auto's quality on hard scans is well behind Smartest. That's what Smartest is for. Pick the tier for the documents you have.
+- **Public benchmark.** On **olmOCR-Bench**, with the official evaluator, Smartest scores **51.9%**. Published scores for others run from 66% to 86%. Most of that gap is math on scanned formula pages. We're publishing that number because the point of this post is that you should see all of them, especially the ones we don't like.
+
+## Run it yourself
+
+The harness, the scorer, and the method are here: [link to public harness]. Bring an API key and a folder of PDFs. If you get different numbers, I want to hear about it.
+
+And if you work at one of the companies behind the black bars: delete the clause and we'll fill in the table. We'll even rerun everything first, so you get credit for this month's model instead of last month's.
