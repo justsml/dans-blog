@@ -14,6 +14,7 @@ related:
 ---
 
 {/* DRAFT. Do not publish until every item here is done, then delete this comment.
+Tracked in DocSlurp/docslurp-app#1022 (fact checks), #1023 (rerun), #1024 (throughput), #1025 (harness).
 
 1. The black bars stay total. No first letters, brand colors, name-length bars, logos,
    "guess who" legends, or verbatim clause quotes (an exact quote is searchable and
@@ -30,8 +31,8 @@ related:
    - Every DocSlurp number against a fresh run on the release that is live on publish day.
      Numbers below are from the 2026-12-05 production runs (645-page sample, scorer v4).
      Smartest speed was measured while another large benchmark shared production.
-   - The batch throughput claim needs the large-upload scale bench numbers.
-3. The public harness link must exist, in OSS, with no private details.
+Later additions, once they exist: whole-upload throughput numbers from the scale bench,
+and a link to a public harness (OSS, no private details).
 */}
 
 We ran every serious document-parsing API we could pay for against the same 645 pages. Same PDFs, same scorer, same week. Textbooks, government forms, financial reports, scanned pages, ugly tables, worse math.
@@ -90,12 +91,12 @@ Somebody has to go first. Here's what our own measurements say, with the losses 
 
 - **Tables, still.** 97.8 is good. It isn't 100, and we know where the last two points are hiding.
 - **Scanned pages.** Smartest scores **84.6** on single scanned pages. There's more to get there.
-- **Single-request latency.** Send one page and wait, and you're using DocSlurp for the thing it's least tuned for. It's built for big uploads with lots of pages in flight, so the comparison that matters to us is whole-upload throughput. [Scale numbers to come.]
+- **Single-request latency.** Send one page and wait, and you're using DocSlurp for the thing it's least tuned for. It's built for big uploads with lots of pages in flight.
 - **Our cheap tiers on scans.** Text skips scanned pages by design, and Auto's quality on hard scans is well behind Smartest. That's what Smartest is for. Pick the tier for the documents you have.
 - **Public benchmark.** On **olmOCR-Bench**, with the official evaluator, Smartest scores **51.9%**. Published scores for others run from 66% to 86%. Most of that gap is math on scanned formula pages. We're publishing that number because the point of this post is that you should see all of them, especially the ones we don't like.
 
 ## Run it yourself
 
-The harness, the scorer, and the method are here: [link to public harness]. Bring an API key and a folder of PDFs. If you get different numbers, I want to hear about it.
+The method is simple enough to copy: the same files through every parser, one scorer, and every component reported, not just the average. Bring an API key and a folder of PDFs. If you get different numbers, I want to hear about it.
 
 And if you work at one of the companies behind the black bars: delete the clause and we'll fill in the table. We'll even rerun everything first, so you get credit for this month's model instead of last month's.
