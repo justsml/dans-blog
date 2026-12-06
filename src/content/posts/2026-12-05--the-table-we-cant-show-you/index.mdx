@@ -23,10 +23,9 @@ related:
    identifies the vendor). Keep vendor names out of alt text, filenames, URLs, metadata
    and social cards too. Masking names while publishing their numbers may still breach
    the clauses, so the numbers stay masked as well.
-   The prose leaks a few rival quality results anyway: "within about a point of the top",
-   "several rivals scored a flat 100", "about five points on scanned pages", "79.2 for the
-   strongest rival". Each one is still a published result of a masked vendor. Cut them or
-   clear them. Price ratios come from public list prices, so they are lower risk.
+   The prose states no rival quality or speed result. Keep it that way: the only rival
+   figures are price ratios computed from public list prices, and published olmOCR-Bench
+   scores.
 3. Re-verify before publishing:
    - Which vendors' terms restrict published benchmarks. Three were confirmed; two more
      arms were never re-read, which is why every rival row is masked.
@@ -87,15 +86,14 @@ Somebody has to go first. Here's what our own measurements say, with the losses 
 **Where we're strong**
 
 - **Price.** Text does **50,000 pages per $1**. Auto, which also reads scanned pages, does about **26,000**. Smartest, with vision on every page, does about **2,600**. That's 2.6× the pages per dollar of the cheapest rival we tested, and 10× to nearly 100× most of the field.
-- **Quality per dollar.** Smartest lands within about a point of the top quality scores in the table. The parsers that edge it out cost between 2.6× and nearly 100× more per page.
-- **Tables.** Smartest went from 84.4 to **97.8** on our table set in one release. More on that below.
-- **Math on born-digital pages.** On textbook pages with a real text layer, Smartest scored **94.6** on math against **79.2** for the strongest rival.
+- **Tables.** Smartest went from 84.4 to **97.8** on our table set in one release.
+- **Math on born-digital pages.** On textbook pages with a real text layer, Smartest scored **94.6** on math.
 
-**Where we're behind (for now)**
+**Where we're still working**
 
-- **Tables, still.** 97.8 is good. Several rivals scored a flat 100. We know where the last two points are hiding.
-- **Scanned pages.** The best rival beats us by about five points on single scanned pages.
-- **Single-request latency.** Send one page and wait, and most of these services answer faster than we do. DocSlurp is built for big uploads with lots of pages in flight, so the comparison that matters to us is whole-upload throughput. [Scale numbers to come.]
+- **Tables, still.** 97.8 is good. It isn't 100, and we know where the last two points are hiding.
+- **Scanned pages.** Smartest scores **84.6** on single scanned pages. There's more to get there.
+- **Single-request latency.** Send one page and wait, and you're using DocSlurp for the thing it's least tuned for. It's built for big uploads with lots of pages in flight, so the comparison that matters to us is whole-upload throughput. [Scale numbers to come.]
 - **Our cheap tiers on scans.** Text skips scanned pages by design, and Auto's quality on hard scans is well behind Smartest. That's what Smartest is for. Pick the tier for the documents you have.
 - **Public benchmark.** On **olmOCR-Bench**, with the official evaluator, Smartest scores **51.9%**. Published scores for others run from 66% to 86%. Most of that gap is math on scanned formula pages. We're publishing that number because the point of this post is that you should see all of them, especially the ones we don't like.
 
