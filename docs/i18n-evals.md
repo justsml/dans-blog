@@ -87,6 +87,20 @@ The eval runner reads from the live `src/content/posts` corpus — no synthetic 
 
 Posts marked `draft: true`, `hidden: true`, `publish: false`, or `unlisted: true` are excluded. Future-dated posts are also excluded. Use `--slug` to pin to a specific article.
 
+## Production concept sheets and pins
+
+Pass `--concept-sheet` to exercise the production preparation path: frontier models bring each post's cultural pins up to date, then one concept sheet per source/locale is generated or reused by all candidate models. `--concept-sheet-model <model>` selects the sheet writer (default: Claude Haiku 5.5). Translation and judge prompts both receive the binding pins. Without the flag, the harness retains its lightweight baseline behavior.
+
+`pins_prepared` and `concept_prepared` events retain preparation telemetry separately from translation and judge streams. Preparation and case observations carry the experiment/variant IDs to Langfuse. Count preparation, translation, and judge calls when comparing total cost; case-level cost alone is not the complete run cost. The evaluated posts are development data once their results have informed tuning.
+
+For judge or normalization tuning, `--reuse-translations <run-directory>[,<later-run-directory>,...]` reuses the recorded model outputs after verifying the English source identity, then reapplies current normalization and fresh judging. Later runs take precedence. `--only-failed` limits the matrix to the latest failed cases in those runs. `--regenerate-cases <slug>:<locale>:<provider/model>,...` selectively retries a bad candidate; missing or truncated outputs are retried automatically. Reused translations record zero new generation usage and a `translation_reused` event linking the original stream. Reviewed exact patches may be retained as `translation_refined` events with their source hash, original stream, and judge evidence. This does not claim to test a changed translation prompt: omit reuse when testing translation-prompt changes.
+
+`--escalate-model <model>` adds an independent adjudicator only when the cheap judge raises high-priority suggestions or returns malformed score JSON. Both responses remain in the log; deterministic integrity/MDX checks remain independent blockers. Long articles (over 12,000 source characters) use bounded `18p` chunks, while MiniMax retains `6p`. Each model request has a 240-second timeout, and output-limit termination is an explicit error rather than a vague JSON parsing failure.
+
+Optional thinking is disabled for DeepSeek V4.1 Flash and Claude Haiku 5.5 in article eval translation calls and the chunked CLI's bare model defaults, matching the shared capability-based default. This avoids spending the output budget on hidden reasoning before producing a translation. The provider documents the [thinking-mode toggle](https://api-docs.deepseek.com/guides/thinking_mode/); `exclude=true` alone merely hides reasoning and does not disable it. Haiku 5.5 otherwise defaults to adaptive medium thinking; its [migration guide](https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5) confirms that thinking can be disabled. Frontier extraction/review and explicitly configured reasoning remain separate settings.
+
+For an ingestion outage, `bun src/scripts/i18n/backfill-eval-langfuse.ts <run-directory>` recovers saved case outputs, generation outputs, usage, and scores into the verified `dans-blog` project without another inference. Recovery uses deterministic IDs, checks the destination for duplicates, and reads observations back before recording a receipt. It marks original request prompts and original trace IDs as unavailable rather than reconstructing them from current code.
+
 ## Outputs
 
 Each run writes a summary plus one append-only JSONL log under `reports/i18n/evals/`:

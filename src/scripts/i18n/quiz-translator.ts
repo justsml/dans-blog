@@ -109,17 +109,17 @@ function buildCachedQuizPromptContext(
   locale: ActiveLocale,
   quizDescription: string,
   isQuiz: boolean,
-  styleSheet?: string,
+  conceptSheet?: string,
 ): string {
   const contextLines = quizDescription ? [`QUIZ CONTEXT:`, quizDescription, ``] : [];
-  const styleSheetLines = styleSheet ? [styleSheet, ``] : [];
+  const conceptSheetLines = conceptSheet ? [conceptSheet, ``] : [];
 
   return [
     `STABLE QUIZ TRANSLATION CONTRACT (cache this across all challenges):`,
     buildQuizSystemPrompt(locale, isQuiz),
     ``,
     ...contextLines,
-    ...styleSheetLines,
+    ...conceptSheetLines,
     `Return a JSON object with these exact fields:`,
     `- title: translated title`,
     `- group: translated group name`,
@@ -172,7 +172,7 @@ export async function translateChallenge(
   quizDescription: string,
   isQuiz: boolean,
   promptTuning?: QuizPromptTuning,
-  styleSheet?: string,
+  conceptSheet?: string,
 ): Promise<{
   challenge: QuizChallenge;
   translation: TranslationResult;
@@ -196,7 +196,7 @@ export async function translateChallenge(
         ),
       },
       cachedUserMessage(joinPrompt(
-        buildCachedQuizPromptContext(locale, quizDescription, isQuiz, styleSheet),
+        buildCachedQuizPromptContext(locale, quizDescription, isQuiz, conceptSheet),
         promptTuning?.appendCachedContext,
       )),
       plainUserMessage(joinPrompt(

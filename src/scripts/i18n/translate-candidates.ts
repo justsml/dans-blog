@@ -25,6 +25,7 @@ import {
   writeTextFile,
 } from "./utils.ts";
 import { normalizeLocalizedCandidateFile } from "./localized-mdx.ts";
+import { describePinExtraction, ensurePinsForPost } from "./pin-extraction.ts";
 import {
   assertNoOutOfCreditMarker,
   hasOutOfCreditMarker,
@@ -129,9 +130,14 @@ const taskConcurrency = getTaskConcurrency();
 const chunkSize = optionalString(options, "chunk") ?? DEFAULT_CHUNK_SIZE;
 const quizConcurrency = optionalString(options, "quiz-concurrency");
 const challengeRetries = optionalString(options, "challenge-retries");
-const styleSheetModel = optionalString(options, "style-sheet-model");
-const shouldRefreshStyleSheet = options["refresh-style-sheet"] === true;
-const shouldSkipStyleSheet = options["no-style-sheet"] === true;
+const conceptSheetModel = optionalString(options, "concept-sheet-model") ?? optionalString(options, "style-sheet-model");
+const shouldRefreshConceptSheet = options["refresh-concept-sheet"] === true || options["refresh-style-sheet"] === true;
+const shouldSkipConceptSheet = options["no-concept-sheet"] === true || options["no-style-sheet"] === true;
+// Pinned adaptations (pin-extraction.ts): frontier models read each post once
+// before any cheap candidate translates it.
+const pinModels = parseList(optionalString(options, "pin-models"), []);
+const shouldRefreshPins = options["refresh-pins"] === true;
+const shouldSkipPinExtraction = options["no-pin-extraction"] === true;
 const runLockPath = optionalString(options, "run-lock-path") ?? join(process.cwd(), ".git/codex-i18n-translation-run.json");
 const inheritedRunId = optionalString(options, "run-id");
 const processRunId = inheritedRunId ?? `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
@@ -194,7 +200,44 @@ if (isTaskWorker) {
   }
   await processTask(slugs[0], locales[0]);
 } else {
-  await processTasks(getCandidateTasks());
+  const tasks = getCandidateTasks();
+  await ensurePinsForTasks(tasks);
+  await processTasks(tasks);
+}
+
+/**
+ * Candidates rely on the pins, so bring them up to date first: once per post,
+ * in the parent only. A failed extraction must not block translation; the
+ * pins already on file still apply.
+ */
+async function ensurePinsForTasks(tasks: CandidateTask[]) {
+  if (shouldSkipPinExtraction) return;
+  for (const currentSlug of new Set(tasks.map((task) => task.slug))) {
+    assertNoOutOfCreditMarker();
+    const { sourcePath: currentSourcePath } = getPostPaths(currentSlug, tasks[0].locale);
+    try {
+      const result = await ensurePinsForPost({
+        slug: currentSlug,
+        sourcePath: currentSourcePath,
+        models: pinModels,
+        refresh: shouldRefreshPins,
+      });
+      if (result.status === "fresh") continue;
+      console.log(`\n${currentSlug}`);
+      for (const line of describePinExtraction(result)) console.log(line);
+      if (result.path != null && !shouldSkipCommit) {
+        gitCommit(`i18n pins: ${currentSlug} via ${result.steps.map((step) => step.model).join(" + ")}`, [
+          relativeToRepo(result.path),
+        ]);
+      }
+    } catch (error) {
+      if (isOutOfCreditError(error)) {
+        recordOutOfCreditIssue(error, { script: "translate-candidates", phase: "pin-extraction", slug: currentSlug });
+        throw error;
+      }
+      console.warn(`⚠️  Pin extraction failed for ${currentSlug}; continuing with the pins on file: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
 
 async function processTask(currentSlug: string, currentLocale: ActiveLocale) {
@@ -239,9 +282,9 @@ async function processTask(currentSlug: string, currentLocale: ActiveLocale) {
       const startedAt = Date.now();
       try {
         restoreTargetFromHead();
-        // Only the first model may regenerate the shared style sheet; later
+        // Only the first model may regenerate the shared concept sheet; later
         // models must reuse that same sheet so candidates stay comparable.
-        await runDirectTranslation(model, shouldRefreshStyleSheet && modelIndex === 0);
+        await runDirectTranslation(model, shouldRefreshConceptSheet && modelIndex === 0);
         assertRunLock(runLockPath, processRunId);
 
         if (!existsSync(targetPath)) {
@@ -407,9 +450,9 @@ function runTaskWorker(task: CandidateTask) {
     ...optionalFlag("--only-modified", shouldOnlyModified),
     ...optionalArg("--quiz-concurrency", quizConcurrency),
     ...optionalArg("--challenge-retries", challengeRetries),
-    ...optionalArg("--style-sheet-model", styleSheetModel),
-    ...optionalFlag("--refresh-style-sheet", shouldRefreshStyleSheet),
-    ...optionalFlag("--no-style-sheet", shouldSkipStyleSheet),
+    ...optionalArg("--concept-sheet-model", conceptSheetModel),
+    ...optionalFlag("--refresh-concept-sheet", shouldRefreshConceptSheet),
+    ...optionalFlag("--no-concept-sheet", shouldSkipConceptSheet),
   ];
 
   return new Promise<void>((resolve, reject) => {
@@ -545,7 +588,7 @@ function killChildTree(child: ChildProcess) {
   }
 }
 
-async function runDirectTranslation(model: string, refreshStyleSheet: boolean) {
+async function runDirectTranslation(model: string, refreshConceptSheet: boolean) {
   const args = [
     "run", "i18n:translate:chunked", "--",
     "--slug", slug,
@@ -556,9 +599,9 @@ async function runDirectTranslation(model: string, refreshStyleSheet: boolean) {
     "--run-lock-path", runLockPath,
     ...optionalArg("--quiz-concurrency", quizConcurrency),
     ...optionalArg("--challenge-retries", challengeRetries),
-    ...optionalArg("--style-sheet-model", styleSheetModel),
-    ...optionalFlag("--refresh-style-sheet", refreshStyleSheet),
-    ...optionalFlag("--no-style-sheet", shouldSkipStyleSheet),
+    ...optionalArg("--concept-sheet-model", conceptSheetModel),
+    ...optionalFlag("--refresh-concept-sheet", refreshConceptSheet),
+    ...optionalFlag("--no-concept-sheet", shouldSkipConceptSheet),
   ];
   await runTrackedInherited("bun", args, { timeoutMs: timeoutSeconds * 1000 });
 }

@@ -20,6 +20,7 @@ import {
   scoreTranslationConsensus,
   type ScoreConsensusOutput,
 } from "../i18n/core/score.ts";
+import { loadPins, renderPins, renderPinsForScoring } from "../i18n/pins.ts";
 import { validateTranslation } from "../i18n/core/validate.ts";
 import { compareMdxStructure } from "../i18n/structural-validation.ts";
 import {
@@ -591,6 +592,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
               chunkSize,
               skipSummary,
               promptTuning: promptProfileToTuning(promptProfile),
+              pinnedAdaptations: renderPins(loadPins(paths.sourcePath), locale),
             });
             const written = writeCandidateArtifact({
               runId: context.runId,
@@ -695,6 +697,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
           chunkSize,
           skipSummary,
           promptTuning: promptProfileToTuning(promptProfile),
+          pinnedAdaptations: slug == null ? undefined : renderPins(loadPins(getPostPaths(slug, locale).sourcePath), locale),
         });
         appendEvent(context.runId, {
           event: "translation_completed",
@@ -1143,6 +1146,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
           sourceContents,
           targetContents: candidateContents,
           locale,
+          pinnedAdaptations: renderPinsForScoring({ sourcePath: paths.sourcePath, sourceRaw: sourceContents, locale, candidate: candidateContents }),
           model: selectedModel,
           slug,
           targetRelPath: relative(repoRoot, paths.targetPath),
@@ -1227,6 +1231,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
           sourceContents,
           targetContents: candidateContents,
           locale,
+          pinnedAdaptations: renderPinsForScoring({ sourcePath: paths.sourcePath, sourceRaw: sourceContents, locale, candidate: candidateContents }),
           slug,
           targetRelPath: relative(repoRoot, paths.targetPath),
           candidateId: candidateId ?? scoredPath ?? "candidate",
@@ -1415,6 +1420,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
               sourceContents,
               targetContents,
               locale,
+              pinnedAdaptations: renderPinsForScoring({ sourcePath: paths.sourcePath, sourceRaw: sourceContents, locale, candidate: targetContents }),
               model: selectedModel,
               slug: post.slug,
               targetRelPath: relative(repoRoot, targetPath),
@@ -1605,6 +1611,7 @@ export function createTranslationAgentTools(context: TranslationAgentToolContext
             sourceContents,
             targetContents: currentContents,
             locale,
+            pinnedAdaptations: renderPinsForScoring({ sourcePath: paths.sourcePath, sourceRaw: sourceContents, locale, candidate: currentContents }),
             slug,
             targetRelPath: relative(repoRoot, paths.targetPath),
             candidateId,

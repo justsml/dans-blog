@@ -8,6 +8,7 @@ export const DEFAULT_TRANSLATION_MODELS = [
 ] as const;
 
 export const CHEAP_FAST_TRANSLATION_MODELS = [
+  "openrouter/tencent/hy4-flash",
   "openrouter/anthropic/claude-haiku-5.5",
   "openrouter/openai/gpt-5.6-luna",
   "openrouter/openai/gpt-6.1-sol",

@@ -43,6 +43,12 @@ export type ScoreTranslationInput = {
   priorAssessments?: JudgeAssessmentSummary[];
   roundLabel?: string;
   promptTuning?: JudgePromptTuning;
+  /**
+   * Rendered pins for this post and locale (pins.ts), plus any mechanical
+   * pin-check note. Without it a judge scores an approved adaptation as a
+   * mistranslation and the refinement loop "fixes" it back to literal.
+   */
+  pinnedAdaptations?: string;
 };
 
 export type ScoreTranslationOutput = {
@@ -240,6 +246,7 @@ export async function scoreTranslation(
             ),
           ),
           cachedUserMessage(buildScoreSourceBlock(input)),
+          ...(input.pinnedAdaptations ? [cachedUserMessage(buildScorePinsBlock(input.pinnedAdaptations))] : []),
           cachedUserMessage(buildScoreCandidateBlock(input)),
           plainUserMessage(
             joinPrompt(
@@ -589,6 +596,15 @@ function buildScoreSourceBlock(input: ScoreTranslationInput) {
     "<english-source>",
     input.sourceContents,
     "</english-source>",
+  ].join("\n");
+}
+
+function buildScorePinsBlock(pinnedAdaptations: string) {
+  return [
+    "<pinned-adaptations>",
+    "The author has fixed how these expressions land in this locale. A candidate that follows a pin is correct even where it departs from the literal English; never suggest reverting it. A candidate that ignores a pin has a fidelity and tone defect: return a fix.",
+    pinnedAdaptations,
+    "</pinned-adaptations>",
   ].join("\n");
 }
 

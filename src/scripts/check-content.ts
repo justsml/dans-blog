@@ -9,6 +9,7 @@ import {
 } from "../shared/editorialRules.ts";
 import { ACTIVE_LOCALES, FUTURE_LOCALES, DEFAULT_LOCALE, isLocale } from "../shared/i18n.ts";
 import { parsePostId } from "../shared/pathHelpers.ts";
+import { findOrphanedPins, loadPins } from "./i18n/pins.ts";
 
 const postsDir = join(process.cwd(), "src/content/posts");
 const staticRoutes = new Set([
@@ -77,6 +78,7 @@ for (const post of posts) {
   checkAbsoluteInternalLinks(post);
   checkMarkdownInsideJsx(post);
   checkCodeBlockWidth(post);
+  checkPins(post);
 }
 
 for (const finding of findings) {
@@ -302,6 +304,19 @@ function checkRelated(post: PostFile) {
       add("error", post, `related slug "${slug}" does not match a post`);
     }
     seen.add(slug);
+  }
+}
+
+/** Pinned adaptations must parse and still point at text in the English source. */
+function checkPins(post: PostFile) {
+  if (post.isTranslation) return;
+  try {
+    const source = readFileSync(post.path, "utf8");
+    for (const pin of findOrphanedPins(loadPins(post.path), source)) {
+      add("warning", post, `i18n-pins.json pins text that is no longer in the post: ${JSON.stringify(pin.source)}`);
+    }
+  } catch (error) {
+    add("error", post, error instanceof Error ? error.message : String(error));
   }
 }
 

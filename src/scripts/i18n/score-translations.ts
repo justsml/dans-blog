@@ -1,4 +1,5 @@
 import { withTranslationScoreTrace, currentScoreTrace, publishTranslationScores } from "./langfuse-scores.ts";
+import { renderPinsForScoring } from "./pins.ts";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,7 +21,7 @@ import {
   parseList,
   relativeToRepo,
 } from "./utils.ts";
-import { usageFromResult } from "./llm-telemetry.ts";
+import { cachedUserMessage, plainUserMessage, usageFromResult } from "./llm-telemetry.ts";
 import { estimateTokenCost } from "./translation-costs.ts";
 import { deriveJudgeConfidence, type JudgeConfidenceLevel, type JudgeIssueCounts } from "./judge-utils.ts";
 import { normalizeModelId } from "./model-id.ts";
@@ -226,6 +227,12 @@ async function processTask(task: TranslationTask) {
         translationText,
         sourceStats,
         translationStats,
+        pinnedAdaptations: renderPinsForScoring({
+          sourcePath: paths.sourcePath,
+          sourceRaw: sourceText,
+          locale: task.locale,
+          candidate: translationText,
+        }),
       });
       const durationMs = Date.now() - startedAt;
       const telemetry = usageFromResult(
@@ -337,17 +344,18 @@ async function scoreTranslation({
   translationText,
   sourceStats,
   translationStats,
+  pinnedAdaptations,
 }: {
   slug: string;
   locale: ActiveLocale;
   sourceText: string;
   translationText: string;
+  pinnedAdaptations?: string;
   sourceStats: ReturnType<typeof collectStats>;
   translationStats: ReturnType<typeof collectStats>;
 }) {
   const language = LOCALE_LABELS[locale];
-  const prompt = [
-    `Score the ${language} translation for DanLevy.net article slug "${slug}".`,
+  const contract = [
     "Return strict JSON only. No markdown fences.",
     "",
     "Use 0-100 integer scores for:",
@@ -384,14 +392,19 @@ async function scoreTranslation({
       recommendation: "accept",
     }),
     "",
-    "# Local structural stats",
-    JSON.stringify({ sourceStats, translationStats, ratios: getStatsRatios(sourceStats, translationStats) }, null, 2),
+  ].join("\n");
+  const sourceContext = [
     "",
     "# English source MDX",
     "```mdx",
     trimForPrompt(sourceText, maxSourceChars),
     "```",
     "",
+  ].join("\n");
+  const task = [
+    `Score the ${language} translation for DanLevy.net article slug "${slug}".`,
+    "# Local structural stats",
+    JSON.stringify({ sourceStats, translationStats, ratios: getStatsRatios(sourceStats, translationStats) }, null, 2),
     `# ${language} translation MDX`,
     "```mdx",
     trimForPrompt(translationText, maxTranslationChars),
@@ -414,7 +427,16 @@ async function scoreTranslation({
       "You understand MDX, code-heavy articles, technical quizzes, and localization quality.",
       "Return parseable JSON only.",
     ].join(" "),
-    prompt,
+    messages: [
+      cachedUserMessage(contract),
+      cachedUserMessage(sourceContext),
+      ...(pinnedAdaptations == null ? [] : [cachedUserMessage([
+        "# Pinned adaptations",
+        "The author has fixed how these expressions land in this locale. Following a pin is correct even where it departs from the literal English; ignoring one is a translationQuality issue.",
+        pinnedAdaptations,
+      ].join("\n"))]),
+      plainUserMessage(task),
+    ],
     // gpt-5.x reasoning models reject temperature/top_p; resolveLlmConfig
     // returns undefined for those and the AI SDK omits the field.
     ...(llmConfig.temperature == null ? {} : { temperature: 0, topP: 1 }),

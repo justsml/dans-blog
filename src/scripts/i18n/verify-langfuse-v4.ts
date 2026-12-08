@@ -73,10 +73,17 @@ for (const observation of [root, generation, event]) {
   )
     throw Error("V4 trace context did not propagate to every observation");
 }
-if (
-  generation.parentObservationId !== root.id ||
-  event.parentObservationId !== root.id
-)
+// AI SDK adds agent/step observations between a generation and its eval root.
+function descendsFromRoot(observation: any) {
+  const seen = new Set<string>();
+  while (observation?.parentObservationId && !seen.has(observation.id)) {
+    seen.add(observation.id);
+    if (observation.parentObservationId === root.id) return true;
+    observation = observations.find((item) => item.id === observation.parentObservationId);
+  }
+  return false;
+}
+if (!descendsFromRoot(generation) || !descendsFromRoot(event))
   throw Error("V4 canary parent linkage mismatch");
 if (json(event.output)?.marker !== marker)
   throw Error("V4 event output readback mismatch");

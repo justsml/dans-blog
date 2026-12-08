@@ -69,6 +69,8 @@ export type TranslateWithModelInput = {
   challengeRetries?: number;
   generateText?: GenerateTextLike;
   promptTuning?: TranslationPromptTuning;
+  /** Rendered pins for this post and locale (pins.ts); binding on every piece. */
+  pinnedAdaptations?: string;
 };
 
 export type TranslationPromptTuning = {
@@ -103,6 +105,7 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
   const chunkSize = input.chunkSize ?? DEFAULT_CHUNK_SIZE;
   const llmConfig = resolveLlmConfig(input.model);
   const generateText = input.generateText ?? defaultGenerateText;
+  const promptTuning = withPinnedAdaptations(input.promptTuning, input.pinnedAdaptations);
   const parsed = matter(input.sourceContents);
   const sourceBody = parsed.content;
   const isQuiz = parsed.data.category === "Quiz" || sourceBody.includes("<Challenge");
@@ -119,7 +122,7 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
       skipSummary: input.skipSummary ?? false,
       quizConcurrency: input.quizConcurrency ?? DEFAULT_PARALLEL_CHALLENGE_CALLS,
       challengeRetries: input.challengeRetries ?? DEFAULT_CHALLENGE_RETRIES,
-      promptTuning: input.promptTuning,
+      promptTuning,
     });
     translatedBody = result.body;
     articleSummary = result.articleSummary;
@@ -133,7 +136,7 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
         llmConfig,
         isQuiz: false,
         generateText,
-        promptTuning: input.promptTuning,
+        promptTuning,
       });
 
     const chunks = chunkSegments(extractSegments(sourceBody), parseChunkSize(chunkSize));
@@ -144,7 +147,7 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
       articleSummary,
       chunkSize,
       generateText,
-      promptTuning: input.promptTuning,
+      promptTuning,
     });
     translatedBody = reassembleChunks(result.translatedChunks);
     telemetry = result.telemetry;
@@ -157,7 +160,7 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
     llmConfig,
     isQuiz,
     generateText,
-    promptTuning: input.promptTuning,
+    promptTuning,
   });
   const frontmatterYaml = matter.stringify("", translatedFrontmatter).trim();
   const contents = `${frontmatterYaml}\n${normalizedBody}`;
@@ -171,6 +174,25 @@ export async function translateWithModel(input: TranslateWithModelInput): Promis
     isQuiz,
     articleSummary,
     telemetry,
+  };
+}
+
+/**
+ * Pins ride in the same slots as prompt-profile tuning so they reach body
+ * chunks, quiz Challenges, quiz prose, and the frontmatter (where title puns
+ * live) without a second plumbing path.
+ */
+function withPinnedAdaptations(
+  tuning: TranslationPromptTuning | undefined,
+  pinnedAdaptations: string | undefined,
+): TranslationPromptTuning | undefined {
+  if (pinnedAdaptations == null || pinnedAdaptations.trim() === "") return tuning;
+  const append = (value: string | undefined) => [value, pinnedAdaptations].filter(Boolean).join("\n\n");
+  return {
+    ...tuning,
+    appendCachedContext: append(tuning?.appendCachedContext),
+    appendFrontmatter: append(tuning?.appendFrontmatter),
+    appendQuizProse: append(tuning?.appendQuizProse ?? tuning?.appendDynamic),
   };
 }
 
