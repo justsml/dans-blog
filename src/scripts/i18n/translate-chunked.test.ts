@@ -137,15 +137,23 @@ describe("assertNestedAssetPaths", () => {
     expect(() => assertNestedAssetPaths([
       "cover_full_width: ../hero.webp",
       "![Alt](../diagram.webp)",
-      '<img src="../inline.webp" />',
+      '<img src="/images/public.webp" />',
+      '<img src={importedImage.src} />',
     ].join("\n"), "src/content/posts/example/zh/index.mdx")).not.toThrow();
+  });
+
+  test("rejects parent-relative raw HTML images that Astro will leave unresolved", () => {
+    expect(() => assertNestedAssetPaths(
+      '<img alt="Diagram"\n  src = "../diagram.webp" />',
+      "src/content/posts/example/zh/index.mdx",
+    )).toThrow(/Use Markdown image syntax/);
   });
 
   test("ignores illustrative asset filenames inside fenced code blocks", () => {
     expect(() => assertNestedAssetPaths([
       "Some explanation text.",
       "```html",
-      '<img src="image.jpg" alt="Description of image">',
+      '<img src="../image.jpg" alt="Description of image">',
       "```",
     ].join("\n"), "src/content/posts/example/ja/index.mdx")).not.toThrow();
   });
