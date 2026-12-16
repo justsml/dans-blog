@@ -85,7 +85,6 @@ Promise.resolve(10)  // 10
 
 JavaScript possède un comportement intéressant autour des erreurs (qui s’applique au code asynchrone **et** synchrone).
 
-<a href="https://repl.it/@justsml/throwing-errors-in-javascript" target="_blank">[<i>voir l'exemple sur repl.it : `throwing errors in javascript`</i>]</a>
 
 ![lancer des erreurs en javascript](../throwing-errors-in-javascript.webp)
 
@@ -109,7 +108,26 @@ throw 'error message'  // ❌
 Promise.reject(-42)    // ❌
 ```
 
-<iframe height="400px" width="100%" src="https://repl.it/@justsml/throwing-errors-in-javascript?lite=true" scrolling="no" frameborder="no" allowtransparency="true" allowfullscreen="true" sandbox="allow-forms allow-pointer-lock allow-popups allow-same-origin allow-scripts allow-modals"></iframe>
+```js
+const throwTypeError = () => {
+  throw new TypeError("type error, mate!");
+};
+const throwStuff = () => {
+  throw "not a real error, mate!";
+};
+
+try {
+  throwStuff();
+} catch (error) {
+  console.log("No Stack: ❌", error);
+}
+
+try {
+  throwTypeError();
+} catch (error) {
+  console.log("Stacked: ✅", error);
+}
+```
 
 #### #3 Gérez les erreurs là où cela a du sens
 
