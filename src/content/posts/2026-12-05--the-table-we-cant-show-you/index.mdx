@@ -1,6 +1,6 @@
 ---
 title: "The table we can't show you"
-subTitle: "We benchmarked every serious document-parsing API we could pay for. Half the results are under black bars, because the vendors' terms say so. Ours say the opposite."
+subTitle: "We benchmarked every serious document-parsing API we could pay for. The rival results are under black bars. Some vendors require consent to publish. Ours are open."
 date: 2026-12-05
 tags: [ai, evals, benchmarks, document-ai, ocr, pdf, docslurp, terms-of-service]
 category: Thoughts
@@ -14,20 +14,15 @@ related:
 ---
 
 {/* DRAFT. Do not publish until every item here is done, then delete this comment.
-Tracked in DocSlurp/docslurp-app#1022 (fact checks), #1023 (rerun), #1024 (throughput), #1025 (harness).
+Tracked in DocSlurp/docslurp-app#1023 (rerun), #1024 (throughput), #1025 (harness).
 
 1. The black bars stay total. No first letters, brand colors, name-length bars, logos,
    "guess who" legends, or verbatim clause quotes (an exact quote is searchable and
    identifies the vendor). Keep vendor names out of alt text, filenames, URLs, metadata
    and social cards too. Masking names while publishing their numbers may still breach
    the clauses, so the numbers stay masked as well.
-   The prose states no rival quality or speed result. Keep it that way: the only rival
-   figures are price ratios computed from public list prices, and published olmOCR-Bench
-   scores.
+   Keep rival quality, speed and price figures out of the prose.
 2. Re-verify before publishing:
-   - Which vendors' terms restrict published benchmarks. Three were confirmed; two more
-     arms were never re-read, which is why every rival row is masked.
-   - The DeWitt clause history against a primary source.
    - Every DocSlurp number against a fresh run on the release that is live on publish day.
      Checked 2026-12-15. Under ~/data/docslurp-evals/ see regression/history.jsonl and
      regression/runs/fleet-1286-d7b3f5d6d-full/scores/v54-0aca773c6057/bench645.jsonl
@@ -48,25 +43,23 @@ We reran our row on December 15 with scorer v5.4. Here are the results.
 | Parser | Pages per $1 | Quality | Tables | Math | Scanned pages |
 |---|---:|---:|---:|---:|---:|
 | **DocSlurp Smartest** | **870** | **81.2** | **100.0** | **93.7** | **91.5** |
-| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
-| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
-| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
-| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
-| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇ | ▇▇.▇ | ▇▇▇.▇ | ▇▇.▇ | ▇▇.▇ |
+| ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ |
+| ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ |
+| ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ |
+| ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ |
+| ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ | ▇▇▇▇ |
 
 Riveting stuff.
 
-Those black bars aren't a rendering bug. Several of the vendors we tested have a clause in their terms that boils down to: *you may not publish benchmarks, performance tests, or competitive analysis of our service without our written permission.*
+Some of the services we tested require permission to publish benchmark results. The terms vary across services, so we've masked every rival row.
 
-So I can't show you numbers we paid for, measured on documents we're allowed to use, through APIs that happily billed us. The vendors would rather you learn how they handle your documents from their marketing page.
+We paid for those API calls, ran the same documents through each service, and are publishing our own measured results below.
 
 Full disclosure, since this whole post is about disclosure: I build [DocSlurp](https://docslurp.io). The bold row is ours. Grade accordingly.
 
 ## This has a name
 
-It's called a **DeWitt clause**. In the early 1980s, database researcher David DeWitt published a reproducible benchmark that made one vendor look bad. The vendor didn't ship a faster database; it added a license term banning anyone from publishing benchmarks.
-
-Forty years later, document AI vendors are running the same play.
+It's called a **DeWitt clause**. In 1983, Dina Bitton, David DeWitt and Carolyn Turbyfill published the [Wisconsin Benchmark](https://pages.cs.wisc.edu/~dewitt/includes/benchmarking/vldb83.pdf). DeWitt later recalled that one vendor's CEO tried to get him fired and traced database vendors' restrictions on publishing benchmark results to that work. [DeWitt's ACM SIGMOD interview](https://www-old.sigmod.org/publications/interviews/pdf/dewitt-interview.pdf#page=4)
 
 I get the instinct. Benchmarks are easy to rig, and a lazy one can do real damage to a product that didn't deserve it. But the fix for a bad benchmark is a better benchmark: publish the method, publish the harness, let people rerun it and argue about the scorer. A gag clause doesn't make anyone's benchmark better. It just makes it smaller and quieter.
 
@@ -89,7 +82,7 @@ Somebody has to go first. Here's what our own measurements say, with the losses 
 
 **Where we're strong**
 
-- **Price.** A dollar buys **12,500 pages** on Text, about **3,226** on Auto and **870** on Smartest. Compared with the cheapest rival we tested, using December 5 public list prices, that's 12.5× as many pages on Text, 3.2× on Auto and about 13% fewer on Smartest.
+- **Price.** A dollar buys **12,500 pages** on Text, about **3,226** on Auto and **870** on Smartest.
 - **Tables.** Smartest scored **100** on all 45 synthetic table pages. Time to write harder tests.
 - **Math on born-digital pages.** On the 127 textbook pages with a text layer and a math score, Smartest averaged **92.0**.
 - **Whole uploads.** On December 7 we sent 39 files, 1,074 pages, through production in one upload each on Text and Smartest. Text took **6m 58s** (154 pages a minute). Smartest took **21m 25s** (50 a minute). Its first page was searchable in **2m 40s**.
