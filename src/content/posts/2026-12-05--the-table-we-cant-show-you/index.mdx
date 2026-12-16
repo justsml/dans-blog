@@ -38,6 +38,9 @@ Tracked in DocSlurp/docslurp-app#1023 (rerun), #1024 (throughput), #1025 (harnes
      XML-corrected evaluator). Dec 7 UTC: throughput-20261206/report.md (4927d4b7f).
      Auto 10K completed after the Dec 7 poller stopped. See
      throughput-20261216/dec07-auto-10k-server-clock.json for the production timestamps.
+     Auto 1K repeat: throughput-20261216/clean/reconciliation.json. It started on
+     4872e951b9f4 and finished after the 1458574eb713 rollout. Two small production
+     runs also overlapped. Treat it as an observed rollout-era upload.
 Later addition: link to a public harness (OSS, no private details).
 */}
 
@@ -90,7 +93,7 @@ Somebody has to go first. Here's what our own measurements say, with the losses 
 - **Price.** A dollar buys **12,500 pages** on Text, about **3,226** on Auto and **870** on Smartest.
 - **Tables.** Smartest scored **100** on all 45 synthetic table pages. Time to write harder tests.
 - **Math on born-digital pages.** On the 127 textbook pages with a text layer and a math score, Smartest averaged **92.1**.
-- **Whole uploads.** On December 7 we sent 39 files, 1,074 pages, through production in one upload each on Text and Smartest. Text took **6m 58s** (154 pages a minute). Smartest took **21m 25s** (50 a minute). Its first page was searchable in **2m 40s**. On the same release, a 393-file upload (10,135 pages) took Text **24m 29s** (414 pages a minute) and Auto **2h 59m 40s** (56 pages a minute). We recovered Auto’s finish time from the server after our poller stopped. The clock starts when DocSlurp accepts the upload and excludes file transfer.
+- **Whole uploads.** On December 7 we sent 39 files, 1,074 pages, through production in one upload each on Text and Smartest. Text took **6m 58s** (154 pages a minute). Smartest took **21m 25s** (50 a minute). Its first page was searchable in **2m 40s**. On the same release, a 393-file upload (10,135 pages) took Text **24m 29s** (414 pages a minute) and Auto **2h 59m 40s** (56 pages a minute). We recovered Auto’s finish time from the server after our poller stopped. On December 16 UTC, Auto processed the 39-file set in **33m 01s** (33 pages a minute) during a production rollout. The clock starts when DocSlurp accepts the upload and excludes file transfer.
 
 **Where we're still working**
 
