@@ -25,7 +25,7 @@ Everyone has noticed that AI made building cheaper. Fewer people have noticed wh
 
 Testers have a name for the thing that decides whether an output is correct: the **oracle**. In deterministic software it's a line of code. `add(2, 2)` returns `4`. The invoice total equals the sum of its line items. You write the expected value once and the machine compares against it forever.
 
-Even our worst tests were cheap. Remember the Cypress end-to-end test that took eight minutes and failed every other run? Everyone hated it. It also cost pennies of compute. The real price was time: the pipeline that ate the afternoon, the hotfix stuck behind a red build, the pile of low-value tests nobody dared delete.
+Even our worst tests were cheap. Remember the Cypress end-to-end test that took eight minutes and failed every other run—usually on Tuesdays, whenever the staging promo banner shifted a button two pixels? Everyone hated it. It also cost pennies of compute. The real price was time: the pipeline that ate the afternoon, the hotfix stuck behind a red build, the pile of low-value tests nobody dared delete.
 
 But when it finally went green, you knew what green meant.
 
@@ -39,13 +39,13 @@ You pay for the build once. Verification is a subscription.
 
 Sometimes the check is still cheap: a schema, a regex, a SQL parser. More often it's people tuning prompts, people attacking the system, annotation queues, and LLM judges grading other LLMs.
 
-That's a strange kind of automation. The humans moved from writing the code to checking what the code machine produced.
+That's a strange kind of automation. We automated the fun part and promoted the engineers to full-time homework graders.
 
 And the loop never closes. A failure surfaces that the machine can't fix. A human diagnoses it and writes a precise correction, or a new measure that catches it next time. The measure joins the suite. Then the next failure arrives.
 
 ## One input, eight calls
 
-Each new measure is cheap to add, and nothing pushes back. Here's how that plays out for a support-reply assistant. This is **illustrative arithmetic**, not data from a real system.
+Each new measure is cheap to add, and nothing pushes back. Take a boring support-reply assistant—napkin math, not a case study.
 
 On launch day, one call rewrites the query and one drafts the answer. A judge checks grounding, and 10% of drafts get rejected and retried.
 
@@ -102,9 +102,7 @@ The base is wide because it's nearly free and fully trustworthy. Each layer up c
 
 Here's what the old pyramid didn't have. Each layer borrows its trust from the one above it. A cheap judge is only as good as its measured agreement with a strong one, and a strong one only as good as its agreement with human labels. A judge nobody has [scored against human verdicts](/auto-tune-your-llm-judge) is a random number generator with good grammar.
 
-Every step down trades confidence for cost. That's a fine trade when you know the exchange rate.
-
-Teams get in trouble when the pyramid inverts: judges on every request, and humans grading volume when they should be calibrating judges.
+Every step down trades confidence for cost, which is fine as long as you know the exchange rate. Teams get in trouble when the pyramid flips: judges on every request, and humans grading raw volume instead of calibrating the judges.
 
 ## Run less, on purpose
 
@@ -118,13 +116,13 @@ Most of the fix is scheduling. Not every check needs to run on every request, an
 | Sampled prod | Judge panel on a stratified sample |
 | Human queue | Disagreements and new failure types |
 
-**Inline checks have to earn the multiplication.** A per-request check costs `traffic x price` forever. Grounding on a medical answer, maybe. Tone, almost never. Measure tone on a sample and fix it in the prompt.
+Inline checks have to earn the multiplication, because a per-request check costs `traffic x price` forever. Grounding on a medical answer, maybe. Tone, almost never—measure tone on a sample and fix it in the prompt.
 
-**The gate has to be fast and boring.** If it takes forty minutes and flips verdicts on rerun, people rerun until it's green. That's the Cypress problem again at a higher hourly rate.
+The PR gate has to stay fast and boring. If it takes forty minutes and flips verdicts on rerun, people just click rerun until it goes green, which is the Cypress problem again at a higher hourly rate. And sample for the precision you actually need: pinning a failure rate near 2% (±1 point, 95% confidence) takes about 750 samples—1.5% of 50,000 daily requests. A flat 5% sample buys precision nobody asked for.
 
-**Sample for the precision you need.** To pin a failure rate near 2%, give or take a point, at 95% confidence, you need about 750 samples. At 50,000 requests a day that's 1.5% of traffic. A flat 5% sample buys precision nobody asked for.
+### Then prune
 
-Then prune. Every measure should carry an owner, a cost per day, and the date it last caught a real failure that nothing else caught. On a schedule:
+Every measure should carry an owner, a daily cost, and the date it last caught a real failure that nothing else caught. On a schedule:
 
 - **Delete** what hasn't caught anything in a quarter.
 - **Demote** from inline to gate to nightly to sampled when the failure is rare or cheap to ship.
@@ -142,8 +140,8 @@ Maybe future models will calibrate their own judges and pick the right checks fo
 
 ## Somebody has to own this
 
-It's a different skill from writing the feature. It means turning "the bot was weird with that customer" into a measure narrow enough to catch that failure without flagging ten thousand fine answers. It means knowing enough statistics to tell judge noise from a real regression. And it means deleting a safety check, with evidence, and defending the deletion.
+Add a column to the planning doc next to the build estimate: what it costs, every week, to know the feature is still right. If nobody in the room can fill it in, the feature isn't priced yet.
+
+Filling it in is a different skill from building the feature. It means turning "the bot was weird with that customer" into a measure narrow enough to catch that failure without flagging ten thousand fine answers. It means knowing enough statistics to tell judge noise from a real regression. And it means deleting a safety check, with evidence, and defending the deletion in a meeting.
 
 An agent will happily generate forty judges for you. It won't tell you which thirty-five to turn off.
-
-So add a column to the planning doc, next to the build estimate: what it costs, every week, to know this feature is still right. If nobody in the room can fill it in, nobody has priced the feature yet.
