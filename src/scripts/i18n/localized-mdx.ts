@@ -222,6 +222,14 @@ export function assertNestedAssetPaths(targetContents: string, targetPath: strin
   // Illustrative code samples (e.g. `<img src="image.jpg">` inside a Challenge explanation)
   // are not real asset references, so they're excluded before scanning for bad asset paths.
   const scannable = stripHtmlPreCodeBlocks(stripFencedCodeBlocks(targetContents));
+  const relativeHtmlImage = scannable.match(
+    /<img\b[^>]*?\s+src\s*=\s*["'](\.\.?\/[^"']+)["']/i,
+  );
+  if (isLocalePost && relativeHtmlImage) {
+    throw new Error(
+      `${targetPath} uses a raw <img> with relative src "${relativeHtmlImage[1]}". Astro leaves this URL as written. Use Markdown image syntax with ../ for inherited assets, or import the asset and use the imported URL.`,
+    );
+  }
   const nestedAssetReferences = [
     ...scannable.matchAll(/]\(\.\/(?!\.)[^)]+\)/g),
     ...scannable.matchAll(/src=["']\.\/(?!\.)[^"']+["']/g),
