@@ -1,0 +1,109 @@
+---
+title: "The table we can't show you"
+subTitle: "We benchmarked every serious document-parsing API we could pay for. The rival results are under black bars. Some vendors require consent to publish. Ours are open."
+date: 2026-12-05
+tags: [ai, evals, benchmarks, document-ai, ocr, pdf, docslurp, terms-of-service]
+category: Thoughts
+subCategory: AI
+draft: true
+popularity: 0.7
+related:
+  - llm-evals-are-broken
+  - auto-tune-your-llm-judge
+  - make-it-cheaper-go-brrr
+---
+
+{/* DRAFT. Do not publish until every item here is done, then delete this comment.
+Tracked in DocSlurp/docslurp-app#1023 (rerun), #1024 (throughput), #1025 (harness).
+
+1. The black bars stay total. No first letters, brand colors, name-length bars, logos,
+   "guess who" legends, or verbatim clause quotes (an exact quote is searchable and
+   identifies the vendor). Keep vendor names out of alt text, filenames, URLs, metadata
+   and social cards too. Masking names while publishing their numbers may still breach
+   the clauses, so the numbers stay masked as well.
+   Keep rival quality, speed and price figures out of the prose.
+2. Re-verify before publishing:
+   - Every DocSlurp number against a fresh run on the release that is live on publish day.
+     For the Dec 16 UTC rerun, see ~/data/docslurp-evals/regression/runs/
+     table-boot-a99e7975c-full/scores/v54-0aca773c6057/bench645.jsonl
+     (645 pages per option, no extraction reuse, fidelity v5.4 page means).
+     Workers started on a99e7975c92c and the homepage-only 4872e951b9f4 rollout
+     began during the run. The extraction core pin was identical.
+     The Dec 15 d7b3f5d6d117 row remains reproducible from the fleet-1286 local scores.
+     Both Langfuse feeds last showed Dec 11 19:50 UTC at the provenance check.
+     The Dec 15 production publish failed because the worktree lacked its production env file.
+     Pricing: worker-plugins/pricing/src/bundled-card.ts v1214, public list snapshot
+     competitor-bench-20261205/report.md, rechecked December 15 against vendor pricing.
+     Dec 13: olm-gemini-production-20261213/production-report.md (c258cde6b126,
+     XML-corrected evaluator). Dec 7 UTC: throughput-20261206/report.md (4927d4b7f).
+     Auto 10K completed after the Dec 7 poller stopped. See
+     throughput-20261216/dec07-auto-10k-server-clock.json for the production timestamps.
+     Auto 1K repeat: throughput-20261216/clean/reconciliation.json. It started on
+     4872e951b9f4 and finished after the 1458574eb713 rollout. Two small production
+     runs also overlapped. Treat it as an observed rollout-era upload.
+Later addition: link to a public harness (OSS, no private details).
+*/}
+
+We ran every serious document-parsing API we could pay for against the same 645 pages. We used the same PDFs and scorer for that comparison. Textbooks, government forms, financial reports, scanned pages, ugly tables, worse math.
+
+We reran our row on December 16 UTC with scorer v5.4. Here are the results.
+
+| Parser | Pages per $1 | Quality | Tables | Math | Scanned pages |
+|---|---:|---:|---:|---:|---:|
+| **DocSlurp Smartest** | **870** | **81.2** | **100.0** | **93.7** | **91.4** |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ |
+| ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ | ▇▇▇▇▇▇▇▇▇▇ |
+
+Riveting stuff.
+
+Some of the services we tested require permission to publish benchmark results. The terms vary across services, so we've masked every rival row.
+
+We paid for those API calls, ran the same documents through each service, and are publishing our own measured results below.
+
+Full disclosure, since this whole post is about disclosure: I build [DocSlurp](https://docslurp.io). The bold row is ours. Grade accordingly.
+
+## This has a name
+
+It's called a **DeWitt clause**. In 1983, Dina Bitton, David DeWitt and Carolyn Turbyfill published the [Wisconsin Benchmark](https://pages.cs.wisc.edu/~dewitt/includes/benchmarking/vldb83.pdf). DeWitt later recalled that one vendor's CEO tried to get him fired and traced database vendors' restrictions on publishing benchmark results to that work. [DeWitt's ACM SIGMOD interview](https://www-old.sigmod.org/publications/interviews/pdf/dewitt-interview.pdf#page=4)
+
+I get the instinct. Benchmarks are easy to rig, and a lazy one can do real damage to a product that didn't deserve it. But the fix for a bad benchmark is a better benchmark: publish the method, publish the harness, let people rerun it and argue about the scorer. A gag clause doesn't make anyone's benchmark better. It just makes it smaller and quieter.
+
+If your parser is the best, a benchmark ban is the last thing you need. If it isn't, it's the first.
+
+## Benchmark us. Please.
+
+DocSlurp is taking the opposite position, in writing:
+
+- **Test it on anything.** Your documents, public benchmarks, adversarial PDFs you built specifically to make us cry.
+- **Publish what you find.** Wins, losses, embarrassing screenshots. No permission, no review, no "please contact sales."
+- **Compare us with anyone.** Name us. Put us in whatever table you like, next to whoever you like.
+- **Tell us, if you feel like it.** Before you publish or after. If you found a bug, we'll fix it and say so in public. Telling us is optional too.
+
+It's in [the terms](https://docslurp.io/terms#benchmarking), not just this post.
+
+## Our numbers, including the bad ones
+
+Somebody has to go first. Here's what our own measurements say, with the losses left in. The table averages page scores. Each column counts only the pages we could grade for that metric.
+
+**Where we're strong**
+
+- **Price.** A dollar buys **12,500 pages** on Text, about **3,226** on Auto and **870** on Smartest.
+- **Tables.** Smartest scored **100** on all 45 synthetic table pages. Time to write harder tests.
+- **Math on born-digital pages.** On the 127 textbook pages with a text layer and a math score, Smartest averaged **92.1**.
+- **Whole uploads.** On December 7 we sent 39 files, 1,074 pages, through production in one upload each on Text and Smartest. Text took **6m 58s** (154 pages a minute). Smartest took **21m 25s** (50 a minute). Its first page was searchable in **2m 40s**. On the same release, a 393-file upload (10,135 pages) took Text **24m 29s** (414 pages a minute) and Auto **2h 59m 40s** (56 pages a minute). We recovered Auto’s finish time from the server after our poller stopped. On December 16 UTC, Auto processed the 39-file set in **33m 01s** (33 pages a minute) during a production rollout. The clock starts when DocSlurp accepts the upload and excludes file transfer.
+
+**Where we're still working**
+
+- **Public benchmark.** Smartest scored **72.17%** on our December 13 run of **olmOCR-Bench**. We used the official evaluator with an XML fix. Our integrity screen flagged 44 of 1,403 PDFs because expected answers matched text already present in project files. All 1,359 eligible PDFs produced Markdown, which we scored against 8,134 checks. Tables scored **87.35%**, scanned math **67.69%** and historical scans **42.98%**. There's a reason I put the tables first.
+- **Scanned pages.** That **91.4** in our table covers 90 single-page scans. Sixty were formula pages (**98.0**). The other 30 were text (**78.1**). The mix matters.
+- **Single-request latency.** Send one page and wait, and you're using DocSlurp for the thing it's least tuned for. It's built for big uploads with lots of pages in flight.
+- **Our cheap tiers on scans.** Text skips scanned pages by design, and Auto's quality on hard scans is well behind Smartest. That's what Smartest is for. Pick the tier for the documents you have.
+
+## Run it yourself
+
+The method is simple enough to copy: the same files through every parser, one scorer, and every component reported, not just the average. Bring an API key and a folder of PDFs to the [PDF benchmark harness](https://github.com/DocSlurp/docslurp-oss/blob/main/benchmarks/pdf-fidelity/README.md). If you get different numbers, I want to hear about it.
+
+And if you work at one of the companies behind the black bars: delete the clause and we'll fill in the table. We'll even rerun everything first, so you get credit for this month's model instead of last month's.
