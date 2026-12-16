@@ -91,9 +91,20 @@ const LOCALE_SIDE_EFFECT_IMPORT_PATTERN = new RegExp(
 );
 
 export function normalizeLocaleImportPaths(contents: string) {
-  return contents
-    .replace(LOCALE_IMPORT_FROM_PATTERN, "$1../../../../$2")
-    .replace(LOCALE_SIDE_EFFECT_IMPORT_PATTERN, "$1../../../../$2");
+  let fence: string | undefined;
+  return contents.split("\n").map((line) => {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      return line;
+    }
+    if (fence) return line;
+    return line
+      .replace(LOCALE_IMPORT_FROM_PATTERN, "$1../../../../$2")
+      .replace(LOCALE_SIDE_EFFECT_IMPORT_PATTERN, "$1../../../../$2")
+      .replace(/^(\s*import\s+(?:.+?\s+from\s+)?["'])\.\//, "$1../");
+  }).join("\n");
 }
 
 export function normalizeLocalizedCandidateBody(sourceContents: string, translatedBody: string) {
@@ -211,6 +222,14 @@ export function assertNestedAssetPaths(targetContents: string, targetPath: strin
   // Illustrative code samples (e.g. `<img src="image.jpg">` inside a Challenge explanation)
   // are not real asset references, so they're excluded before scanning for bad asset paths.
   const scannable = stripHtmlPreCodeBlocks(stripFencedCodeBlocks(targetContents));
+  const relativeHtmlImage = scannable.match(
+    /<img\b[^>]*?\s+src\s*=\s*["'](\.\.?\/[^"']+)["']/i,
+  );
+  if (isLocalePost && relativeHtmlImage) {
+    throw new Error(
+      `${targetPath} uses a raw <img> with relative src "${relativeHtmlImage[1]}". Astro leaves this URL as written. Use Markdown image syntax with ../ for inherited assets, or import the asset and use the imported URL.`,
+    );
+  }
   const nestedAssetReferences = [
     ...scannable.matchAll(/]\(\.\/(?!\.)[^)]+\)/g),
     ...scannable.matchAll(/src=["']\.\/(?!\.)[^"']+["']/g),
@@ -232,13 +251,21 @@ export function assertNestedAssetPaths(targetContents: string, targetPath: strin
   );
 }
 
+function localizeSourceImport(importLine: string) {
+  return normalizeLocaleImportPaths(importLine).replace(/((?:from\s+|^import\s+)["'])\.\//, "$1../");
+}
+
+function importKey(importLine: string) {
+  return localizeSourceImport(importLine).trim().replace(/;$/, "").replace(/['"]/g, '"').replace(/\s+/g, " ");
+}
+
 function preserveSourceImportStatementsInBody(sourceContents: string, targetContents: string) {
   const sourceImports = (sourceContents.match(/^import\s+.*?\s+from\s+['"].*?['"];?\s*$/gm) || [])
-    .map((imp) => normalizeLocaleImportPaths(imp));
+    .map(localizeSourceImport);
   const translatedImports = targetContents.match(/^import\s+.*?\s+from\s+['"].*?['"];?\s*$/gm) || [];
 
   const missing = sourceImports.filter(
-    (imp) => !translatedImports.some((targetImport) => targetImport.trim() === imp.trim()),
+    (imp) => !translatedImports.some((targetImport) => importKey(targetImport) === importKey(imp)),
   );
 
   if (missing.length === 0) return targetContents;
@@ -248,12 +275,9 @@ function preserveSourceImportStatementsInBody(sourceContents: string, targetCont
 
 function preserveSourceImportStatementsInFile(sourceContents: string, targetContents: string) {
   const sourceImports = sourceContents.match(/^import\s.+$/gm) ?? [];
-  const missingImports = sourceImports
-    .filter((importLine) => {
-      const localeImportLine = normalizeLocaleImportPaths(importLine);
-      return !targetContents.includes(importLine) && !targetContents.includes(localeImportLine);
-    })
-    .map((importLine) => normalizeLocaleImportPaths(importLine));
+  const translatedImports = targetContents.match(/^import\s.+$/gm) ?? [];
+  const targetKeys = new Set(translatedImports.map(importKey));
+  const missingImports = sourceImports.filter((line) => !targetKeys.has(importKey(line))).map(localizeSourceImport);
 
   if (missingImports.length === 0) return targetContents;
 

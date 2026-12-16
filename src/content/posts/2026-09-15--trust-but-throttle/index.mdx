@@ -2,7 +2,7 @@
 title: "Trust, but Throttle"
 subTitle: "Making an agent prove a frontend performance win."
 date: 2026-09-15
-modified: 2026-09-20
+modified: 2026-11-13
 category: Code
 subCategory: Frontend
 tags: [performance, frontend, agents, playwright, css, react, astro, testing]
@@ -19,7 +19,7 @@ cover_mobile_hero: true
 
 The agent proposed a sensible CSS optimization for a dense image grid, applied it, measured it, and declared victory. Rapid scrolling had gotten three times worse.
 
-It wasn't lying. It had a good explanation — let the browser skip off-screen cards, do less rendering, go faster — and a passing test to back it up. The test jumped straight to the bottom of the page. On that motion, the change genuinely helped.
+It wasn't lying. It had a good explanation — let the browser skip off-screen cards, do less rendering, go faster — and a passing test to back it up. The test jumped straight to the bottom of the page. On that motion, the change helped.
 
 Then the harness learned to scroll back and forth, and the win evaporated.
 
@@ -27,7 +27,9 @@ That's the whole job. An agent tuning frontend performance is a very fast hill-c
 
 > Agents are good at performance tuning exactly to the degree your harness can prove them wrong.
 
-It was worth doing. Watching the frame counter by hand in DevTools, the worst of the scrolling went from **about 12 fps at the 99th percentile to a steady 60+**.
+Reagan's line for arms control was a borrowed Russian proverb: trust, but verify. Ours has smaller warheads. Trust the agent, throttle the CPU, and make every result prove it happened.
+
+It was worth doing. On the DevTools frame counter, checked by hand, the worst of the scrolling went from **about 12 fps at the 99th percentile to a steady 60+**.
 
 Here's the thing we were tuning — [Emoji Brain](https://adorbs.fun/), a wall of a few hundred selectable cards, every one of them a transparent image, a fraction of them animated:
 

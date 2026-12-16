@@ -1,25 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { buildCachedChunkContextPrompt } from "./prompts.ts";
-import type { StyleSheet } from "./style-sheet.ts";
+import type { ConceptSheet } from "./concept-sheet.ts";
 
 // Bun auto-loads .env; keep mock generations out of Langfuse by clearing the
-// credentials before ai-sdk.ts (via style-sheet.ts) decides whether to trace.
+// credentials before ai-sdk.ts (via concept-sheet.ts) decides whether to trace.
 delete process.env.LANGFUSE_PUBLIC_KEY;
 delete process.env.LANGFUSE_SECRET_KEY;
 const {
-  applyStyleSheetChallengeGroups,
+  applyConceptSheetChallengeGroups,
   extractChallengeGroups,
-  findUnusedStyleSheetTerms,
-  getStyleSheetPath,
-  hashStyleSheetSource,
-  loadOrCreateStyleSheet,
-  parseStyleSheetResponse,
-  renderStyleSheet,
-} = await import("./style-sheet.ts");
+  findUnusedConceptSheetTerms,
+  getConceptSheetPath,
+  hashConceptSheetSource,
+  loadOrCreateConceptSheet,
+  loadExistingConceptSheet,
+  parseConceptSheetResponse,
+  renderConceptSheet,
+} = await import("./concept-sheet.ts");
 
 const ARTICLE = [
   "---",
@@ -109,11 +110,11 @@ describe("extractChallengeGroups", () => {
   });
 });
 
-describe("parseStyleSheetResponse", () => {
+describe("parseConceptSheetResponse", () => {
   const meta = { locale: "de" as const, sourceHash: "abc", model: "m", sourceRaw: ARTICLE, groups: [] };
 
   test("normalizes terms: dedupes, drops invented terms, pins keepEnglish targets", () => {
-    const sheet = parseStyleSheetResponse("```json\n" + ARTICLE_RESPONSE + "\n```", meta);
+    const sheet = parseConceptSheetResponse("```json\n" + ARTICLE_RESPONSE + "\n```", meta);
     expect(sheet.register.addressForm).toBe("du (informal)");
     expect(sheet.terms).toEqual([
       { source: "route accuracy", target: "Routengenauigkeit", keepEnglish: false, note: "the metric" },
@@ -122,7 +123,7 @@ describe("parseStyleSheetResponse", () => {
   });
 
   test("fails when a Challenge group has no translation", () => {
-    expect(() => parseStyleSheetResponse(JSON.stringify({
+    expect(() => parseConceptSheetResponse(JSON.stringify({
       register: { addressForm: "Sie", guidance: "x" },
       terms: [],
       challengeGroups: [{ source: "Warmup", target: "Aufwärmen" }],
@@ -130,19 +131,61 @@ describe("parseStyleSheetResponse", () => {
   });
 });
 
-describe("loadOrCreateStyleSheet", () => {
+describe("loadOrCreateConceptSheet", () => {
+  test("reuses a pre-rename cache without another paid generation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "i18n-concept-sheet-legacy-"));
+    try {
+      const sourceHash = hashConceptSheetSource(ARTICLE);
+      const sheet = parseConceptSheetResponse(ARTICLE_RESPONSE, {
+        locale: "de", sourceHash, model: "original/model", sourceRaw: ARTICLE, groups: [],
+      });
+      mkdirSync(join(dir, "style-sheets"));
+      const legacyPath = join(dir, "style-sheets", `de-${sourceHash}-v1.json`);
+      writeFileSync(legacyPath, JSON.stringify(sheet));
+      const loaded = await loadOrCreateConceptSheet({
+        sourceRaw: ARTICLE, locale: "de", cacheDir: dir,
+        call: () => { throw new Error("must reuse paid preparation"); },
+      });
+      expect(loaded.generated).toBe(false);
+      expect(loaded.path).toContain("concept-sheets/");
+      expect(loaded.sheet).toEqual(sheet);
+      expect(existsSync(legacyPath)).toBe(true);
+      expect(readFileSync(loaded.path, "utf8")).toBe(readFileSync(legacyPath, "utf8"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("concurrent candidates pay for one sheet and attribute usage once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "i18n-concept-sheet-race-"));
+    try {
+      const mock = mockModel(ARTICLE_RESPONSE);
+      const results = await Promise.all(Array.from({ length: 6 }, () => loadOrCreateConceptSheet({
+        sourceRaw: ARTICLE, locale: "de", cacheDir: dir, call: callFor(mock.model),
+      })));
+      expect(mock.calls()).toBe(1);
+      expect(results.filter((result) => result.generated)).toHaveLength(1);
+      expect(results.filter((result) => result.telemetry != null)).toHaveLength(1);
+      expect(new Set(results.map((result) => result.hash)).size).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("generates once, then reuses the cached sheet without calling a model", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "i18n-style-sheet-"));
+    const dir = mkdtempSync(join(tmpdir(), "i18n-concept-sheet-"));
     try {
       const first = mockModel(ARTICLE_RESPONSE);
-      const created = await loadOrCreateStyleSheet({ sourceRaw: ARTICLE, locale: "de", cacheDir: dir, call: callFor(first.model) });
+      const created = await loadOrCreateConceptSheet({ sourceRaw: ARTICLE, locale: "de", cacheDir: dir, call: callFor(first.model) });
       expect(created.generated).toBe(true);
       expect(created.telemetry?.inputTokens).toBe(100);
-      expect(created.path).toBe(getStyleSheetPath(dir, "de", hashStyleSheetSource(ARTICLE)));
+      expect(created.path).toBe(getConceptSheetPath(dir, "de", hashConceptSheetSource(ARTICLE)));
       expect(existsSync(created.path)).toBe(true);
       expect(first.calls()).toBe(1);
+      expect(loadExistingConceptSheet({ sourceRaw: ARTICLE, locale: "de", cacheDir: dir })).toEqual(created.sheet);
+      expect(loadExistingConceptSheet({ sourceRaw: ARTICLE + "Changed.", locale: "de", cacheDir: dir })).toBeUndefined();
 
-      const reused = await loadOrCreateStyleSheet({
+      const reused = await loadOrCreateConceptSheet({
         sourceRaw: ARTICLE,
         locale: "de",
         cacheDir: dir,
@@ -154,7 +197,7 @@ describe("loadOrCreateStyleSheet", () => {
 
       // A different locale or source is a different key.
       const otherLocale = mockModel(ARTICLE_RESPONSE);
-      const fr = await loadOrCreateStyleSheet({ sourceRaw: ARTICLE, locale: "fr", cacheDir: dir, call: callFor(otherLocale.model) });
+      const fr = await loadOrCreateConceptSheet({ sourceRaw: ARTICLE, locale: "fr", cacheDir: dir, call: callFor(otherLocale.model) });
       expect(fr.generated).toBe(true);
       expect(fr.path).not.toBe(created.path);
     } finally {
@@ -163,11 +206,11 @@ describe("loadOrCreateStyleSheet", () => {
   });
 
   test("refresh regenerates and overwrites the cached sheet", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "i18n-style-sheet-"));
+    const dir = mkdtempSync(join(tmpdir(), "i18n-concept-sheet-"));
     try {
-      await loadOrCreateStyleSheet({ sourceRaw: ARTICLE, locale: "de", cacheDir: dir, call: callFor(mockModel(ARTICLE_RESPONSE).model) });
+      await loadOrCreateConceptSheet({ sourceRaw: ARTICLE, locale: "de", cacheDir: dir, call: callFor(mockModel(ARTICLE_RESPONSE).model) });
       const refreshed = mockModel(ARTICLE_RESPONSE.replace("du (informal)", "Sie"));
-      const result = await loadOrCreateStyleSheet({
+      const result = await loadOrCreateConceptSheet({
         sourceRaw: ARTICLE,
         locale: "de",
         cacheDir: dir,
@@ -184,24 +227,26 @@ describe("loadOrCreateStyleSheet", () => {
   });
 
   test("does not cache a sheet that misses a quiz group", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "i18n-style-sheet-"));
+    const dir = mkdtempSync(join(tmpdir(), "i18n-concept-sheet-"));
     try {
       const { model } = mockModel(JSON.stringify({
         register: { addressForm: "です/ます体", guidance: "x" },
         terms: [],
         challengeGroups: [{ source: "Warmup", target: "ウォームアップ" }],
       }));
-      await expect(loadOrCreateStyleSheet({ sourceRaw: QUIZ, locale: "ja", cacheDir: dir, call: callFor(model) }))
+      await expect(loadOrCreateConceptSheet({ sourceRaw: QUIZ, locale: "ja", cacheDir: dir, call: callFor(model) }))
         .rejects.toThrow(/Advanced/);
-      expect(existsSync(getStyleSheetPath(dir, "ja", hashStyleSheetSource(QUIZ)))).toBe(false);
+      expect(existsSync(getConceptSheetPath(dir, "ja", hashConceptSheetSource(QUIZ)))).toBe(false);
+      const responsePath = getConceptSheetPath(dir, "ja", hashConceptSheetSource(QUIZ)) + ".response.json";
+      expect(JSON.parse(readFileSync(responsePath, "utf8")).text).toContain("Warmup");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 });
 
-describe("style sheet application", () => {
-  const sheet: StyleSheet = {
+describe("concept sheet application", () => {
+  const sheet: ConceptSheet = {
     version: 1,
     locale: "ja",
     sourceHash: "abc",
@@ -219,7 +264,7 @@ describe("style sheet application", () => {
   };
 
   test("renders a binding block that the chunk prompt carries in its cached prefix", () => {
-    const rendered = renderStyleSheet(sheet);
+    const rendered = renderConceptSheet(sheet);
     expect(rendered).toContain('"route accuracy" → "ルート精度"');
     expect(rendered).toContain('"scorer" → keep in English: "scorer"');
     expect(rendered).toContain('"Warmup" → "ウォームアップ"');
@@ -229,7 +274,7 @@ describe("style sheet application", () => {
       chunkIndex: 0,
       totalChunks: 2,
       articleSummary: "Summary.",
-      styleSheet: rendered,
+      conceptSheet: rendered,
     });
     expect(cached).toContain(rendered);
   });
@@ -242,12 +287,12 @@ describe("style sheet application", () => {
       { group: "ウォーミングアップ", title: "c" },
       { group: "そのまま", title: "d" },
     ];
-    expect(applyStyleSheetChallengeGroups(sheet, source, translated).map((c) => c.group))
+    expect(applyConceptSheetChallengeGroups(sheet, source, translated).map((c) => c.group))
       .toEqual(["ウォームアップ", "上級", "ウォームアップ", "そのまま"]);
   });
 
   test("lists glossary terms whose target never appears in the output", () => {
-    const unused = findUnusedStyleSheetTerms(
+    const unused = findUnusedConceptSheetTerms(
       sheet,
       "Route accuracy matters. The scorer decides.",
       "ルート精度が重要です。評価器が決めます。",

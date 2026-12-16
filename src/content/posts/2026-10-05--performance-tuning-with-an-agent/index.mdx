@@ -2,7 +2,7 @@
 title: "Give Your Agent a Profiler"
 subTitle: "Benchmarks say whether. Profiles say where. Agents guess the rest."
 date: 2026-10-05
-modified: 2026-10-07
+modified: 2026-11-13
 category: Code
 subCategory: Engineering
 tags: [performance, agents, profiling, debugging, observability, testing, frontend, tools]
@@ -23,7 +23,13 @@ We watched exactly that happen on [Emoji Brain](https://adorbs.fun/), a dense gr
 
 The change that worked came from a trace. Once the agent could record what the browser was doing during a scroll, the problem stopped being a matter of opinion. Raster work dominated every run. Ninety-two of the 402 stickers were animated WebPs, and every animated sticker forces the browser to repaint its patch of the screen on every frame. With dozens of them visible, the grid could rarely reuse what it had already drawn. Showing a still first frame until hover cut raster time from 1,859 ms to 844 ms and shrank the payload for those stickers from 5.45 MB to 0.20 MB. The blog posts didn't lead there. The trace did.
 
-The fix won't transfer to your app, but the way we found it will. Bespoke performance tuning used to be a luxury. Finding the one expensive thing your particular application does, and proving that removing it helps without breaking anything else, took a specialist who understood the whole stack, plus days of patient measurement most teams could never spare. So most teams settled for generic advice and a Lighthouse score. An agent changes that math. It reads unfamiliar code quickly, doesn't get bored rerunning a benchmark for the fortieth time, and will happily try the experiment you would have skipped. What it can't do is see. Give it instruments that measure the right thing and a goal it can't game, and it will find improvements that few people would ever have had the time or the budget to find.
+The fix won't transfer to your app, but the way we found it will.
+
+Bespoke performance tuning used to be a luxury. Finding the one expensive thing your particular application does, and proving that removing it helps without breaking anything else, took a specialist who understood the whole stack, plus days of patient measurement most teams could never spare. So most teams settled for generic advice and a Lighthouse score.
+
+An agent changes that math. It reads unfamiliar code quickly, doesn't get bored rerunning a benchmark for the fortieth time, and will happily try the experiment you would have skipped. What it can't do is see.
+
+Give it instruments that measure the right thing and a goal it can't game, and it will find improvements that few people would ever have had the time or the budget to find.
 
 Getting that kind of result is a much lower bar than becoming a performance expert. You need to know what to ask for and which tools to connect, and the rest of this post covers both. It starts in the browser, where we did the work, and then follows the same questions into CPUs, system calls, disks, and GPUs.
 
@@ -47,7 +53,9 @@ Reject: a faster run that skipped the work.
 
 That last line looks paranoid until it saves you, and it saved us early. Our first baseline jumped with the Home and End keys and didn't wait for the browser's smooth-scroll animation to finish, so each phase started while the page was still moving. The jumps never actually landed, and the benchmark timed almost nothing, which made the results look wonderful. The harness now asserts that every jump reaches its target and that the document height stays stable.
 
-The same rule applies anywhere. A parser benchmark should confirm that the output didn't change, and a load test should count errors alongside latency, since rejecting requests is a remarkably effective way to lower response times. Keep the baseline's raw runs together with the commit, tool versions, and hardware, treat cold and warm caches as separate scenarios, and only then hand the agent the benchmark command.
+The same rule applies anywhere. A parser benchmark should confirm that the output didn't change. A load test should count errors alongside latency, because rejecting every request is a remarkably effective way to lower response times.
+
+Keep the baseline's raw runs together with the commit, tool versions, and hardware, treat cold and warm caches as separate scenarios, and only then hand the agent the benchmark command.
 
 ## Wiring Up the Browser
 
@@ -133,7 +141,11 @@ Our trace summaries counted raster time, decode time, and raster tasks for each 
 
 Reading a trace takes some vocabulary, and agents tend to stumble in the same places. In a [flame graph](https://www.brendangregg.com/flamegraphs.html), width is a share of samples and the horizontal axis is not time, whereas a flame chart keeps time order and is the better view for a single stall. A wide frame may spend all its time in its children, so ask the agent to name the frame where the time is actually spent. And a stack is not a cause: a wide `JSON.stringify` frame means something serializes too often or too much, not that you need a faster JSON library.
 
-That last distinction leads to the most valuable question a profile can raise. It isn't "how do I make this faster?" but "why is this happening at all?" The stills fix removed raster work nobody needed, and asking the same question again turned up smaller wins. Moving the pointer across cards was starting animation downloads, and a 120 ms hover delay meant a quick pass-through no longer triggered any, while keyboard focus still played immediately. The selection state was rebuilding a lookup table on every render, which a lazy initializer now builds once. A Google Fonts stylesheet was holding up the whole grid while it loaded, so we self-hosted the fonts. These are ordinary fixes, the kind a specialist finds after days of measurement, and an agent with a benchmark and a trace can work through in a few sessions.
+That last distinction leads to the most valuable question a profile can raise. It isn't "how do I make this faster?" but "why is this happening at all?" The stills fix removed raster work nobody needed, and asking the same question again turned up smaller wins.
+
+Moving the pointer across cards was starting animation downloads, and a 120 ms hover delay meant a quick pass-through no longer triggered any, while keyboard focus still played immediately. The selection state was rebuilding a lookup table on every render, which a lazy initializer now builds once. A Google Fonts stylesheet was holding up the whole grid while it loaded, so we self-hosted the fonts.
+
+These are ordinary fixes, the kind a specialist finds after days of measurement, and an agent with a benchmark and a trace can work through in a few sessions.
 
 ## Knowing What to Connect
 
@@ -235,7 +247,7 @@ Report what improved, what regressed, and what
 
 Keep a ledger beside the artifacts that records the commit, workload, hypothesis, settings, commands, result, and decision for every experiment. Feed the agent JSON or CSV, and keep the original traces where a human can open them.
 
-You don't need to become a performance specialist to do any of this. You need to describe the work that matters, connect instruments that can see it, and let the agent do the patient part. That used to take a consultant. Now it takes knowing what to ask for and which tools to connect.
+You don't need to become a performance specialist to do any of this. You need to describe the work that matters, connect instruments that can see it, and let the agent do the patient part. That used to take a consultant. Now it takes a harness, a trace, and something that doesn't get bored on run forty.
 
 Without instruments, the agent reached for the two tricks from the blog posts. One tripled our p95 frame gap on scroll reversals, and the other slowed our software-rendered runs. With a trace, it found 92 dancing stickers repainting on every frame and cut raster time by more than half.
 

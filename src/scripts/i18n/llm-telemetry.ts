@@ -45,6 +45,8 @@ export function usageFromResult(
   const snakeCompletionTokensDetails = recordValue(openRouterUsage?.completion_tokens_details);
   // AI SDK 7 also exposes the raw OpenRouter usage block on `usage.raw`; use it when providerMetadata lacks it.
   const rawUsage = recordValue(usage?.raw);
+  const rawPromptDetails = recordValue(rawUsage?.prompt_tokens_details);
+  const rawCompletionDetails = recordValue(rawUsage?.completion_tokens_details);
   const providerUpstreamCostUsdRaw = numberValue(recordValue(openRouterUsage?.costDetails)?.upstreamInferenceCost)
     ?? numberValue(recordValue(rawUsage?.cost_details)?.upstream_inference_cost);
   const providerCostUsd = effectiveOpenRouterCost({
@@ -58,23 +60,28 @@ export function usageFromResult(
   const inputTokens = usage?.inputTokens
     ?? numberValue(openRouterUsage?.promptTokens)
     ?? numberValue(openRouterUsage?.prompt_tokens)
+    ?? numberValue(rawUsage?.prompt_tokens)
     ?? 0;
   const outputTokens = usage?.outputTokens
     ?? numberValue(openRouterUsage?.completionTokens)
     ?? numberValue(openRouterUsage?.completion_tokens)
+    ?? numberValue(rawUsage?.completion_tokens)
     ?? 0;
   const cacheReadTokens = usage?.inputTokenDetails?.cacheReadTokens
     ?? usage?.cachedInputTokens
     ?? numberValue(promptTokensDetails?.cachedTokens)
     ?? numberValue(snakePromptTokensDetails?.cached_tokens)
+    ?? numberValue(rawPromptDetails?.cached_tokens)
     ?? 0;
   const cacheWriteTokens = usage?.inputTokenDetails?.cacheWriteTokens
     ?? numberValue(promptTokensDetails?.cacheWriteTokens)
     ?? numberValue(snakePromptTokensDetails?.cache_write_tokens)
+    ?? numberValue(rawPromptDetails?.cache_write_tokens)
     ?? 0;
   const reasoningTokens = usage?.outputTokenDetails?.reasoningTokens
     ?? numberValue(completionTokensDetails?.reasoningTokens)
     ?? numberValue(snakeCompletionTokensDetails?.reasoning_tokens)
+    ?? numberValue(rawCompletionDetails?.reasoning_tokens)
     ?? 0;
 
   return {
@@ -83,6 +90,7 @@ export function usageFromResult(
     totalTokens: usage?.totalTokens
       ?? numberValue(openRouterUsage?.totalTokens)
       ?? numberValue(openRouterUsage?.total_tokens)
+      ?? numberValue(rawUsage?.total_tokens)
       ?? inputTokens + outputTokens,
     reasoningTokens,
     cacheReadTokens,

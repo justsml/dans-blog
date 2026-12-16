@@ -3,6 +3,23 @@ import { sdkAccounting } from "./cost-accounting.ts";
 import { effectiveOpenRouterCost, usageFromResult } from "./llm-telemetry.ts";
 import { estimateTokenCost } from "./translation-costs.ts";
 
+test("raw OpenRouter usage retains cache discounts and reasoning counts", () => {
+  const raw = {
+    prompt_tokens: 12000, completion_tokens: 300, total_tokens: 12300,
+    prompt_tokens_details: { cached_tokens: 10000, cache_write_tokens: 1000 },
+    completion_tokens_details: { reasoning_tokens: 200 },
+  };
+  const result = usageFromResult({ raw }, 10);
+  expect(result.inputTokens).toBe(12000);
+  expect(result.outputTokens).toBe(300);
+  expect(result.totalTokens).toBe(12300);
+  expect(result.cacheReadTokens).toBe(10000);
+  expect(result.cacheWriteTokens).toBe(1000);
+  expect(result.reasoningTokens).toBe(200);
+  // Explicit SDK zeroes are authoritative, rather than triggering raw fallbacks.
+  expect(usageFromResult({ raw, inputTokenDetails: { cacheReadTokens: 0 } }, 10).cacheReadTokens).toBe(0);
+});
+
 describe("BYOK cost resolution", () => {
   test("BYOK adds the upstream charge to OpenRouter's own fee", () => {
     expect(effectiveOpenRouterCost({ cost: 0, upstreamCost: 0.000484, isByok: true })).toBeCloseTo(0.000484, 9);
