@@ -10,15 +10,15 @@ import { cx } from "class-variance-authority";
 import { Contribution, UserPullRequestData } from "../../types.ts";
 import { isContentPreviewBuild } from "../../shared/contentPreview";
 
-const { GITHUB_TOKEN } = process.env;
-const offlinePreview = isContentPreviewBuild() && !GITHUB_TOKEN;
+const githubToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+const offlinePreview = isContentPreviewBuild() && !githubToken;
 
 type Props = {
   className?: string;
 };
 
-if (!GITHUB_TOKEN && !offlinePreview)
-  throw new Error("GITHUB_TOKEN is required to fetch GitHub data");
+if (!githubToken && !offlinePreview)
+  throw new Error("GITHUB_TOKEN or GH_TOKEN is required to fetch GitHub data");
 
 const log = makeLogs("ossContributions");
 

@@ -1,8 +1,8 @@
 ---
 title: "Don't Fear the Model Router"
-subTitle: "Route to the best model with confidence."
+subTitle: "A router is a guess about your system. Score the guess."
 date: 2026-07-02
-modified: 2026-09-04
+modified: 2026-11-13
 tags: [ai, llm, agents, mastra, evals, model-routing, testing, observability, production]
 category: AI
 subCategory: AI Infrastructure
@@ -318,6 +318,8 @@ Return JSON with { "score": number, "rationale": string }.
 
 This scorer costs money because it calls a judge model. That is fine when the judgment is worth it.
 
+Judge models are the cowbell of eval suites. Somebody always wants more.
+
 Do not use it to check whether JSON parses.
 
 ## Promote good cases into a dataset
@@ -546,6 +548,8 @@ The average matters less than the failure cluster.
 If every regression is in long-context policy synthesis, you do not have "a worse router." You have a route boundary problem. If every failed case uses one specific tool, you have a tool contract problem. If every cheap model fails the same two ambiguous cases, you need escalation logic, not a more expensive default.
 
 This is where evals become useful. They are not a ceremony, or a dashboard that makes everyone feel temporarily adult. They show you which part of the system is failing, so you can fix that part instead of the whole thing.
+
+Don't fear the router. Fear the one nobody scored.
 
 ## Resources
 

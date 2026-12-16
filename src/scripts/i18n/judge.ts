@@ -1,3 +1,4 @@
+import { isHaikuModel } from "./model-policy.ts";
 import { withTranslationScoreTrace, publishTranslationScores } from "./langfuse-scores.ts";
 import {
   getPostPaths,
@@ -13,6 +14,8 @@ import {
 } from "./utils.ts";
 import { getRunTelemetry, renderTelemetryLines } from "./telemetry.ts";
 import { generateText } from "./ai-sdk.ts";
+import { cachedUserMessage, plainUserMessage, usageFromResult } from "./llm-telemetry.ts";
+import { loadExistingConceptSheet, renderConceptSheet } from "./concept-sheet.ts";
 import { createOpenRouterChatModel, resolveLlmConfig } from "./core/model-config.ts";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -48,6 +51,7 @@ import {
   isTranslationOlderThanSourceContents,
 } from "./corpus-inventory.ts";
 import { modelIdsMatch } from "./model-id.ts";
+import { findPinViolations, loadPins, renderPinViolations, renderPins } from "./pins.ts";
 
 type SuggestionLogEntry = JudgeSuggestion & {
   pass: number;
@@ -68,7 +72,7 @@ type JudgeOperationKind = "candidate-batch" | "final" | "fix-rescore" | "second"
 const options = parseArgs();
 const slug = requireString(options, "slug");
 const locale = requireActiveLocale(options);
-const judgeModel = optionalString(options, "model") ?? "openrouter/google/gemini-3.8-flash";
+const judgeModel = optionalString(options, "model") ?? "openrouter/anthropic/claude-haiku-5.5";
 const secondJudgeModel = optionalString(options, "second-model");
 const escalationJudgeModel = optionalString(options, "escalate-model");
 validateJudgeModels({ judgeModel, secondJudgeModel, escalationJudgeModel });
@@ -792,7 +796,7 @@ function deriveJudgeRunConfidence({
       && finalOverallScore != null
       && finalOverallScore >= 82,
     frontierScores: scoredOutputs
-      .filter((output) => /(?:gpt-5|claude|sonnet|opus|gemini-3-pro|grok-4)/i.test(output.model))
+      .filter((output) => /(?:gpt-5|gpt-6|claude|sonnet|opus|gemini-3-pro|grok-4)/i.test(output.model))
       .map((output) => output.overallScore),
   });
 }
@@ -807,17 +811,6 @@ function confidenceLogFields(confidence: JudgeConfidence | undefined) {
   };
 }
 
-
-function getOpenRouterProviderCost(providerMetadata: unknown) {
-  const metadata = recordValue(providerMetadata);
-  const usage = recordValue(recordValue(metadata?.openrouter)?.usage);
-  const cost = usage?.cost;
-  return typeof cost === "number" && Number.isFinite(cost) ? cost : undefined;
-}
-
-function recordValue(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === "object" ? value as Record<string, unknown> : undefined;
-}
 
 async function runJudgeCommand(
   model: string,
@@ -834,22 +827,28 @@ async function runJudgeCommand(
 
       try {
         assertNoOutOfCreditMarker();
+        const context = buildJudgeContext(contextItems);
         const result = await generateText({
           model: createOpenRouterChatModel(llmConfig),
-          system: [
-            "You are a constrained translation judge.",
-            "You cannot edit files or run shell commands.",
-            "Return strict JSON only. No markdown fences.",
-            'When selecting a candidate, use one of the provided ids exactly. Commit candidates use full SHAs; the pre-existing translation uses "current".',
-          ].join("\n"),
-          prompt: [
-            judgePrompt,
-            "",
-            buildJudgeContext(contextItems),
-            "",
-            "Return strict JSON with this shape:",
-            JSON.stringify(getJudgeJsonShape()),
-          ].join("\n"),
+          allowSystemInMessages: true,
+          messages: [
+            {
+              role: "system",
+              content: [
+                "You are a constrained translation judge.",
+                "You cannot edit files or run shell commands.",
+                "Return strict JSON only. No markdown fences.",
+                "Respect binding concept-sheet register/terminology and pins; do not suggest conflicting preferences.",
+                'When selecting a candidate, use one of the provided ids exactly. Commit candidates use full SHAs; the pre-existing translation uses "current".',
+              ].join("\n"),
+            },
+            cachedUserMessage([
+              "Return strict JSON with this shape:",
+              JSON.stringify(getJudgeJsonShape()),
+            ].join("\n")),
+            ...context.stable.map(cachedUserMessage),
+            plainUserMessage([judgePrompt, context.dynamic].join("\n\n")),
+          ],
           ...(llmConfig.temperature == null ? {} : { temperature: llmConfig.temperature }),
           maxOutputTokens: 4000,
           timeout: { totalMs: timeoutSeconds * 1000 },
@@ -867,23 +866,14 @@ async function runJudgeCommand(
             at: new Date().toISOString(),
           });
         const runtimeMs = Date.now() - startedAt;
-        const usage = result.usage as
-          | {
-              inputTokens?: number;
-              outputTokens?: number;
-              inputTokenDetails?: {
-                cacheReadTokens?: number;
-                cacheWriteTokens?: number;
-              };
-            }
-          | undefined;
+        const usage = usageFromResult(result.usage, runtimeMs, result.providerMetadata);
         const usageLine = JSON.stringify({
           usage: {
-            inputTokens: usage?.inputTokens,
-            outputTokens: usage?.outputTokens,
-            cachedInputTokens: usage?.inputTokenDetails?.cacheReadTokens,
-            cache_write_tokens: usage?.inputTokenDetails?.cacheWriteTokens,
-            cost: getOpenRouterProviderCost(result.providerMetadata),
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            cachedInputTokens: usage.cacheReadTokens,
+            cache_write_tokens: usage.cacheWriteTokens,
+            cost: usage.providerCostUsd,
           },
         });
 
@@ -918,20 +908,38 @@ function buildJudgeContext(contextItems: Array<CandidateRef | string>) {
     renderContextSection(sourceRelPath, sourceContents),
   ];
 
+  const conceptSheet = loadExistingConceptSheet({ sourceRaw: sourceContents, locale, cacheDir: reportDir });
+  if (conceptSheet != null) sections.push(renderContextSection("binding concept sheet", renderConceptSheet(conceptSheet)));
+
+  // Without the pins the judge reads an approved adaptation as a mistranslation.
+  const pins = loadPins(sourcePath);
+  const renderedPins = renderPins(pins, locale);
+  if (renderedPins != null) {
+    sections.push(renderContextSection("pinned adaptations (binding for every candidate)", renderedPins));
+  }
+  const stable = [...sections];
+  sections.length = 0;
+  // Exact renderings are checked mechanically so a miss becomes a fix the
+  // pre-publish loop applies, instead of something the judge has to notice.
+  const pushCandidate = (label: string, contents: string) => {
+    sections.push(renderContextSection(label, contents));
+    const violations = renderPinViolations(findPinViolations(pins, locale, sourceContents, contents), label);
+    if (violations != null) sections.push(renderContextSection(`pin check for ${label}`, violations));
+  };
+
   for (const item of contextItems) {
     if (typeof item !== "string") {
-      sections.push(renderContextSection(
-        item.label,
-        readCandidateContents(item),
-      ));
+      pushCandidate(item.label, readCandidateContents(item));
       continue;
     }
 
     if (/^[a-f0-9]{40}$/i.test(item)) {
-      sections.push(renderContextSection(
-        `candidate ${item} (${getCandidateModel(item)})`,
-        readCandidateCommitContents(item),
-      ));
+      pushCandidate(`candidate ${item} (${getCandidateModel(item)})`, readCandidateCommitContents(item));
+      continue;
+    }
+
+    if (item === targetPath && existsSync(item)) {
+      pushCandidate(relativeToRepo(item), readFileSync(item, "utf8"));
       continue;
     }
 
@@ -940,7 +948,7 @@ function buildJudgeContext(contextItems: Array<CandidateRef | string>) {
     }
   }
 
-  return sections.join("\n\n");
+  return { stable, dynamic: sections.join("\n\n") };
 }
 
 function readCandidateContents(candidate: CandidateRef) {
@@ -1068,7 +1076,8 @@ function validateJudgeModels({
   const forbiddenCheapJudges = cheapJudgeModels.filter((model) =>
     model.includes("-fast") ||
     (model.startsWith("openrouter/openai/") && model !== "openrouter/openai/gpt-6.1-sol") ||
-    model.startsWith("openrouter/anthropic/"),
+    // All Haiku models are allowed explicitly; larger Anthropic models stay out.
+    (model.startsWith("openrouter/anthropic/") && !isHaikuModel(model)),
   );
   const forbiddenEscalation = escalationJudgeModel == null
     ? []
@@ -1079,7 +1088,7 @@ function validateJudgeModels({
 
   if (forbiddenCheapJudges.length > 0 || forbiddenEscalation.length > 0) {
     throw new Error([
-      "Judge models must use cheap non-GPT/non-Anthropic models, except GPT-6.1 Sol (low) is allowed and Anthropic is allowed only as the explicit escalation judge.",
+      "Judge models must use cheap non-GPT/non-Anthropic models, except GPT-6.1 Sol (low) and Claude Haiku models are allowed, and other Anthropic models are allowed only as the explicit escalation judge.",
       `Forbidden model(s): ${[...forbiddenCheapJudges, ...forbiddenEscalation].join(", ")}`,
     ].join(" "));
   }

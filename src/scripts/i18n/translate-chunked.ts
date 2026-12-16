@@ -13,10 +13,11 @@
  *   5s  = 5 sentences per chunk
  *   1000t = ~1000 tokens per chunk
  *
- * Style sheet flags (see style-sheet.ts):
- *   --style-sheet-model <model>  model that writes a missing sheet (default: --model)
- *   --refresh-style-sheet        regenerate the cached sheet for this source+locale
- *   --no-style-sheet             translate without a shared sheet
+ * Concept sheet flags (see concept-sheet.ts):
+ *   --concept-sheet-model <model>  model that writes a missing sheet (default: --model)
+ *   --refresh-concept-sheet        regenerate the cached sheet for this source+locale
+ *   --no-concept-sheet             translate without a shared sheet
+ *   --refresh-summary            regenerate this request's cached English article summary
  */
 
 import { createHash } from "node:crypto";
@@ -25,6 +26,7 @@ import { dirname, join } from "node:path";
 import "dotenv/config";
 import matter from "gray-matter";
 import { generateText } from "./ai-sdk.ts";
+import { loadOrCreateSummary } from "./summary-cache.ts";
 import { exitAfterFlush } from "./langfuse.ts";
 import { resolveLlmConfig as resolveSharedLlmConfig, createOpenRouterChatModel, type ResolvedLlmConfig } from "./core/model-config.ts";
 import {
@@ -66,7 +68,7 @@ import { LOCALE_LABELS } from "../../shared/i18n.ts";
 import { parseQuiz, assembleQuiz } from "./quiz-parser.ts";
 import { translateChallenge, generateQuizDescription } from "./quiz-translator.ts";
 import { estimateTokenCost, safeModelPathName } from "./translation-costs.ts";
-import { cachedText, usageFromResult } from "./llm-telemetry.ts";
+import { cachedText, usageFromResult, type TranslationTelemetry } from "./llm-telemetry.ts";
 import { isTranslationOlderThanSource } from "./corpus-inventory.ts";
 import {
   assertNoOutOfCreditMarker,
@@ -74,15 +76,16 @@ import {
   recordOutOfCreditIssue,
 } from "./out-of-credit.ts";
 import {
-  applyStyleSheetChallengeGroups,
-  findUnusedStyleSheetTerms,
-  loadOrCreateStyleSheet,
-  renderStyleSheet,
-  toStyleSheetRef,
-  type StyleSheet,
-  type StyleSheetRef,
-  type StyleSheetTerm,
-} from "./style-sheet.ts";
+  applyConceptSheetChallengeGroups,
+  findUnusedConceptSheetTerms,
+  loadOrCreateConceptSheet,
+  renderConceptSheet,
+  toConceptSheetRef,
+  type ConceptSheet,
+  type ConceptSheetRef,
+  type ConceptSheetTerm,
+} from "./concept-sheet.ts";
+import { findOrphanedPins, findPinViolations, joinPromptBlocks, loadPins, renderPins } from "./pins.ts";
 
 type LlmConfig = ResolvedLlmConfig;
 
@@ -96,7 +99,7 @@ const MAX_CHALLENGE_RETRIES = 5;
 
 function resolveLlmConfig(modelInput: string): LlmConfig {
   return resolveSharedLlmConfig(modelInput, {
-    reasoningEffort: DEFAULT_REASONING_EFFORT,
+    reasoningEffort: ["openrouter/deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", "openrouter/anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5"].includes(modelInput) ? "none" : DEFAULT_REASONING_EFFORT,
     maxTokens: 16000,
     timeoutMs: DEFAULT_LLM_TIMEOUT_MS,
   });
@@ -244,6 +247,7 @@ function addTelemetry(
   const cacheWriteTokens = entry.cacheWriteTokens ?? 0;
   const cost = estimateTokenCost(telemetry.model, entry.inputTokens, entry.outputTokens, cacheReadTokens, {
     providerCostUsd: entry.providerCostUsd,
+    cacheWriteTokens,
   });
   telemetry.chunks.push({ ...entry, cacheReadTokens, cacheWriteTokens, costUsd: cost.totalUsd });
   telemetry.totalInputTokens += entry.inputTokens;
@@ -355,8 +359,8 @@ function writeCandidateRun({
   timestamp,
   chunkReportName,
   chunkReport,
-  styleSheet,
-  styleSheetUnusedTerms,
+  conceptSheet,
+  conceptSheetUnusedTerms,
 }: {
   slug: string;
   locale: ActiveLocale;
@@ -370,8 +374,8 @@ function writeCandidateRun({
   timestamp: string;
   chunkReportName: string;
   chunkReport: string;
-  styleSheet?: StyleSheetRef;
-  styleSheetUnusedTerms?: StyleSheetTerm[];
+  conceptSheet?: ConceptSheetRef;
+  conceptSheetUnusedTerms?: ConceptSheetTerm[];
 }) {
   const paths = getCandidateRunPaths(slug, locale, llmConfig.modelId, timestamp);
   const sourceHash = hashText(sourceRaw);
@@ -390,7 +394,7 @@ function writeCandidateRun({
       locale,
       model: llmConfig.modelId,
       createdAt,
-      ...(styleSheet == null ? {} : { styleSheetHash: styleSheet.hash }),
+      ...(conceptSheet == null ? {} : { conceptSheetHash: conceptSheet.hash }),
       ...chunk,
     });
   }
@@ -412,8 +416,8 @@ function writeCandidateRun({
     maxTokens: llmConfig.maxTokens,
     timeoutMs: llmConfig.timeoutMs,
     articleSummary,
-    ...(styleSheet == null ? {} : { styleSheet }),
-    ...(styleSheetUnusedTerms == null ? {} : { styleSheetUnusedTerms }),
+    ...(conceptSheet == null ? {} : { conceptSheet }),
+    ...(conceptSheetUnusedTerms == null ? {} : { conceptSheetUnusedTerms }),
     totalInputTokens: telemetry.totalInputTokens,
     totalOutputTokens: telemetry.totalOutputTokens,
     totalCacheReadTokens: telemetry.totalCacheReadTokens,
@@ -435,7 +439,7 @@ function writeCandidateRun({
     createdAt,
     sourceHash,
     outputHash,
-    ...(styleSheet == null ? {} : { styleSheet }),
+    ...(conceptSheet == null ? {} : { conceptSheet }),
   }, null, 2), "utf8");
   appendJsonl(paths.candidatesPath, summary);
 
@@ -511,13 +515,15 @@ async function translateChunk(
   nextSourceContext: string | undefined,
   isQuiz: boolean,
   promptTuning?: TranslationPromptTuning,
-  styleSheet?: string,
+  conceptSheet?: string,
 ): Promise<{
   text: string;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  providerCostUsd?: number;
+  providerUpstreamCostUsd?: number;
   durationMs: number;
 }> {
   const start = performance.now();
@@ -530,7 +536,7 @@ async function translateChunk(
     previousSourceContext,
     nextSourceContext,
     articleSummary,
-    styleSheet,
+    conceptSheet,
   };
   const cachedContext = buildCachedChunkContextPrompt(locale, context, isQuiz);
   const dynamicPrompt = buildDynamicChunkPrompt(chunk.text, locale, context, isQuiz);
@@ -589,25 +595,43 @@ async function generateSummary(
   body: string,
   llmConfig: LlmConfig,
   isQuiz: boolean,
-  promptTuning?: TranslationPromptTuning,
-): Promise<string> {
-  const model = createOpenRouterChatModel(llmConfig);
-  assertNoOutOfCreditMarker();
-  const result = await generateText({
-    model,
-    system:
-      "You are a technical editor. Write concise, accurate summaries of technical articles.",
-    prompt: appendPromptProfile(
-      buildSummaryPrompt(title, body, isQuiz),
-      promptTuning?.appendSummary,
-      "TRANSLATION PROMPT PROFILE SUMMARY TUNING",
-    ),
-    ...(llmConfig.temperature == null ? {} : { temperature: llmConfig.temperature }),
-    maxOutputTokens: 500,
-    timeout: { totalMs: llmConfig.timeoutMs },
-    providerOptions: llmConfig.providerOptions,
+  promptTuning: TranslationPromptTuning | undefined,
+  cacheDir: string,
+  refresh: boolean,
+): Promise<{ text: string; usage?: TranslationTelemetry }> {
+  const system = "You are a technical editor. Write concise, accurate summaries of technical articles.";
+  const prompt = appendPromptProfile(
+    buildSummaryPrompt(title, body, isQuiz),
+    promptTuning?.appendSummary,
+    "TRANSLATION PROMPT PROFILE SUMMARY TUNING",
+  );
+  return loadOrCreateSummary({
+    cacheDir,
+    refresh,
+    requestKey: JSON.stringify({
+      system, prompt, model: llmConfig.source, baseURL: llmConfig.providerSettings.baseURL,
+      temperature: llmConfig.temperature, providerOptions: llmConfig.providerOptions,
+      maxOutputTokens: 500,
+    }),
+    generate: async () => {
+      const start = performance.now();
+      assertNoOutOfCreditMarker();
+      const result = await generateText({
+        model: createOpenRouterChatModel(llmConfig),
+        system,
+        prompt,
+        ...(llmConfig.temperature == null ? {} : { temperature: llmConfig.temperature }),
+        maxOutputTokens: 500,
+        timeout: { totalMs: llmConfig.timeoutMs },
+        providerOptions: llmConfig.providerOptions,
+      });
+      if (result.finishReason === "length") throw new Error("Article summary hit its output limit; refusing to cache truncated context.");
+      return {
+        text: result.text.trim(),
+        usage: usageFromResult(result.usage, Math.round(performance.now() - start), result.providerMetadata),
+      };
+    },
   });
-  return result.text.trim();
 }
 
 async function translateQuiz(
@@ -618,9 +642,13 @@ async function translateQuiz(
   dryRun: boolean,
   reportOptions: QuizReportOptions,
   promptTuning?: TranslationPromptTuning,
-  styleSheet?: StyleSheet,
+  conceptSheet?: ConceptSheet,
+  renderedPins?: string,
 ): Promise<{ body: string; telemetry: Telemetry; articleSummary: string }> {
-  const renderedStyleSheet = styleSheet == null ? undefined : renderStyleSheet(styleSheet);
+  const renderedConceptSheet = joinPromptBlocks(
+    conceptSheet == null ? undefined : renderConceptSheet(conceptSheet),
+    renderedPins,
+  );
   console.log("🧩 Parsing quiz structure...");
   const quiz = parseQuiz(sourceBody);
   console.log(`   ${quiz.challenges.length} challenges found\n`);
@@ -655,7 +683,7 @@ async function translateQuiz(
 
   // Generate quiz description
   let quizDescription = "";
-  if (!skipSummary) {
+  if (!skipSummary && !dryRun) {
     reportOptions.assertActiveRun();
     console.log("📝 Generating quiz description...");
     const summary = await generateQuizDescription(quiz, llmConfig, promptTuning);
@@ -668,6 +696,8 @@ async function translateQuiz(
       outputTokens: summary.telemetry.outputTokens,
       cacheReadTokens: summary.telemetry.cacheReadTokens,
       cacheWriteTokens: summary.telemetry.cacheWriteTokens,
+      providerCostUsd: summary.telemetry.providerCostUsd,
+      providerUpstreamCostUsd: summary.telemetry.providerUpstreamCostUsd,
       durationMs: summary.telemetry.durationMs,
     });
     reporter?.writeJson("quiz-summary", {
@@ -709,7 +739,7 @@ async function translateQuiz(
   if (quiz.intro) {
     console.log("🔄 Translating quiz intro...");
     reporter?.append("intro_started", {});
-    const intro = await translateProse(quiz.intro, locale, llmConfig, quizDescription, promptTuning, renderedStyleSheet);
+    const intro = await translateProse(quiz.intro, locale, llmConfig, quizDescription, promptTuning, renderedConceptSheet);
     reportOptions.assertActiveRun();
     translatedIntro = intro.text;
     const cost = addTelemetry(telemetry, { index: -2, label: "intro", ...intro });
@@ -742,7 +772,7 @@ async function translateQuiz(
             quizDescription,
             true,
             promptTuning,
-            renderedStyleSheet,
+            renderedConceptSheet,
           );
           reportOptions.assertActiveRun();
 
@@ -753,6 +783,8 @@ async function translateQuiz(
             outputTokens: t.outputTokens,
             cacheReadTokens: t.cacheReadTokens,
             cacheWriteTokens: t.cacheWriteTokens,
+            providerCostUsd: t.providerCostUsd,
+            providerUpstreamCostUsd: t.providerUpstreamCostUsd,
             durationMs: t.durationMs,
           });
 
@@ -817,7 +849,7 @@ async function translateQuiz(
   if (quiz.outro) {
     console.log("\n🔄 Translating quiz outro...");
     reporter?.append("outro_started", {});
-    const outro = await translateProse(quiz.outro, locale, llmConfig, quizDescription, promptTuning, renderedStyleSheet);
+    const outro = await translateProse(quiz.outro, locale, llmConfig, quizDescription, promptTuning, renderedConceptSheet);
     reportOptions.assertActiveRun();
     translatedOutro = outro.text;
     const cost = addTelemetry(telemetry, { index: -3, label: "outro", ...outro });
@@ -837,9 +869,9 @@ async function translateQuiz(
     intro: translatedIntro,
     // Models translate each Challenge's group independently; pin every label
     // to the sheet so one English section name yields one translated label.
-    challenges: styleSheet == null
+    challenges: conceptSheet == null
       ? translatedChallenges
-      : applyStyleSheetChallengeGroups(styleSheet, quiz.challenges, translatedChallenges),
+      : applyConceptSheetChallengeGroups(conceptSheet, quiz.challenges, translatedChallenges),
     outro: translatedOutro,
   };
 
@@ -872,13 +904,15 @@ async function translateProse(
   llmConfig: LlmConfig,
   context: string,
   promptTuning?: TranslationPromptTuning,
-  styleSheet?: string,
+  conceptSheet?: string,
 ): Promise<{
   text: string;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  providerCostUsd?: number;
+  providerUpstreamCostUsd?: number;
   durationMs: number;
 }> {
   const start = performance.now();
@@ -906,7 +940,7 @@ async function translateProse(
             ``,
             `QUIZ CONTEXT:`,
             context,
-            ...(styleSheet ? [``, styleSheet] : []),
+            ...(conceptSheet ? [``, conceptSheet] : []),
           ].join("\n"), promptTuning?.appendCachedContext, "TRANSLATION PROMPT PROFILE STABLE TUNING")),
           {
             type: "text",
@@ -984,9 +1018,9 @@ async function main() {
   const challengeRetries = parseChallengeRetries(options["challenge-retries"]);
   const promptProfileId = optionalString(options, "prompt-profile-id") ?? optionalString(options, "translation-prompt-profile-id");
   const usePromptProfile = options["no-prompt-profile"] !== true;
-  const useStyleSheet = options["no-style-sheet"] !== true;
-  const refreshStyleSheet = options["refresh-style-sheet"] === true;
-  const styleSheetModelInput = optionalString(options, "style-sheet-model");
+  const useConceptSheet = options["no-concept-sheet"] !== true && options["no-style-sheet"] !== true;
+  const refreshConceptSheet = options["refresh-concept-sheet"] === true || options["refresh-style-sheet"] === true;
+  const conceptSheetModelInput = optionalString(options, "concept-sheet-model") ?? optionalString(options, "style-sheet-model");
   const runLockPath = typeof options["run-lock-path"] === "string" ? options["run-lock-path"] : undefined;
   const expectedRunId = typeof options["run-id"] === "string" ? options["run-id"] : undefined;
   const assertActiveRun = () => assertRunLock(runLockPath, expectedRunId);
@@ -1036,18 +1070,18 @@ async function main() {
 
   // One glossary + register decision per source+locale, reused by every
   // chunk, frontmatter field, Challenge, and candidate model.
-  let styleSheet: Awaited<ReturnType<typeof loadOrCreateStyleSheet>> | undefined;
-  if (useStyleSheet && !dryRun) {
+  let conceptSheet: Awaited<ReturnType<typeof loadOrCreateConceptSheet>> | undefined;
+  if (useConceptSheet && !dryRun) {
     assertActiveRun();
-    styleSheet = await loadOrCreateStyleSheet({
+    conceptSheet = await loadOrCreateConceptSheet({
       sourceRaw,
       locale,
       cacheDir: runPaths.localeReportDir,
-      refresh: refreshStyleSheet,
+      refresh: refreshConceptSheet,
       call: () => {
-        const sheetConfig = resolveLlmConfig(styleSheetModelInput ?? modelId);
+        const sheetConfig = resolveLlmConfig(conceptSheetModelInput ?? modelId);
         assertNoOutOfCreditMarker();
-        console.log(`📘 Generating style sheet with ${sheetConfig.modelId}...`);
+        console.log(`📘 Generating concept sheet with ${sheetConfig.modelId}...`);
         return {
           model: createOpenRouterChatModel(sheetConfig),
           modelId: sheetConfig.modelId,
@@ -1060,15 +1094,28 @@ async function main() {
     });
     assertActiveRun();
     console.log(
-      `📘 Style sheet ${styleSheet.generated ? "written" : "reused"}: ${relativeToRepo(styleSheet.path)} `
-      + `(${styleSheet.sheet.terms.length} terms, ${styleSheet.sheet.challengeGroups.length} groups, address: ${styleSheet.sheet.register.addressForm})\n`,
+      `📘 Concept sheet ${conceptSheet.generated ? "written" : "reused"}: ${relativeToRepo(conceptSheet.path)} `
+      + `(${conceptSheet.sheet.terms.length} terms, ${conceptSheet.sheet.challengeGroups.length} groups, address: ${conceptSheet.sheet.register.addressForm})\n`,
     );
   }
-  const renderedStyleSheet = styleSheet == null ? undefined : renderStyleSheet(styleSheet.sheet);
+  // Author-approved adaptations for cultural references; see pins.ts.
+  const pins = loadPins(sourcePath);
+  for (const orphan of findOrphanedPins(pins, sourceRaw)) {
+    console.warn(`⚠️  Pinned adaptation no longer matches the source: ${JSON.stringify(orphan.source)}`);
+  }
+  const renderedPins = renderPins(pins, locale);
+  if (renderedPins != null) {
+    console.log(`📌 Pinned adaptations: ${pins.length}\n`);
+  }
+  const renderedConceptSheet = joinPromptBlocks(
+    conceptSheet == null ? undefined : renderConceptSheet(conceptSheet.sheet),
+    renderedPins,
+  );
 
   let translatedBody: string;
   let telemetry: Telemetry;
   let articleSummary: string;
+  const pendingUsage: Array<{ index: number; label: string } & TranslationTelemetry> = [];
 
   if (isQuiz) {
     console.log(`🎯 Quiz detected: ${slug}\n`);
@@ -1082,7 +1129,7 @@ async function main() {
       runDir: runPaths.runDir,
       timestamp: runTimestamp,
       assertActiveRun,
-    }, promptTuning, styleSheet?.sheet);
+    }, promptTuning, conceptSheet?.sheet, renderedPins);
     if (dryRun) return;
     translatedBody = result.body;
     telemetry = result.telemetry;
@@ -1092,10 +1139,13 @@ async function main() {
     // Regular article translation
     const strategy = parseChunkSize(chunkSizeInput);
 
-    if (!skipSummary) {
+    if (!skipSummary && !dryRun) {
       assertActiveRun();
       console.log("📝 Generating article summary...");
-      articleSummary = await generateSummary(parsed.data.title ?? slug, sourceBody, llmConfig, false, promptTuning);
+      const summary = await generateSummary(parsed.data.title ?? slug, sourceBody, llmConfig, false, promptTuning, runPaths.articleReportDir, options["refresh-summary"] === true);
+      articleSummary = summary.text;
+      if (summary.usage) pendingUsage.push({ index: -5, label: "article-summary", ...summary.usage });
+      else console.log("   Reused cached English summary (no model call).");
       assertActiveRun();
       console.log(`   Summary: ${articleSummary.slice(0, 120)}...\n`);
     } else {
@@ -1117,18 +1167,20 @@ async function main() {
     }
 
     assertActiveRun();
-    const result = await translateArticleChunks(chunks, locale, llmConfig, articleSummary, chunkSizeInput, assertActiveRun, promptTuning, renderedStyleSheet);
+    const result = await translateArticleChunks(chunks, locale, llmConfig, articleSummary, chunkSizeInput, assertActiveRun, promptTuning, renderedConceptSheet);
     assertActiveRun();
     translatedBody = reassembleChunks(result.translatedChunks);
     telemetry = result.telemetry;
   }
 
-  if (styleSheet?.telemetry != null) {
+  for (const entry of pendingUsage) addTelemetry(telemetry, entry);
+
+  if (conceptSheet?.telemetry != null) {
     // The run that wrote the sheet pays for it; runs reusing it add nothing.
-    const t = styleSheet.telemetry;
+    const t = conceptSheet.telemetry;
     addTelemetry(telemetry, {
       index: -4,
-      label: "style-sheet",
+      label: "concept-sheet",
       inputTokens: t.inputTokens,
       outputTokens: t.outputTokens,
       cacheReadTokens: t.cacheReadTokens,
@@ -1144,7 +1196,9 @@ async function main() {
 
   // Build frontmatter
   const frontmatter: Record<string, unknown> = { ...parsed.data };
-  const translatedFrontmatter = await translateFrontmatter(frontmatter, locale, llmConfig, isQuiz, promptTuning, renderedStyleSheet);
+  const frontmatterUsage: TranslationTelemetry[] = [];
+  const translatedFrontmatter = await translateFrontmatter(frontmatter, locale, llmConfig, isQuiz, promptTuning, renderedConceptSheet, frontmatterUsage);
+  frontmatterUsage.forEach((usage, i) => addTelemetry(telemetry, { index: -6 - i, label: "frontmatter", ...usage }));
   // Record which English source this was translated from, so a later source
   // edit makes the translation detectably stale.
   translatedFrontmatter[SOURCE_HASH_KEY] = hashPostSource(sourceRaw);
@@ -1158,12 +1212,20 @@ async function main() {
   const chunkReport = formatTelemetryReport(telemetry, articleSummary);
 
   // Warn-only: inflection can hide a correctly used term, so never fail here.
-  const styleSheetUnusedTerms = styleSheet == null
+  // Warn-only: the judge sees the same check and turns each miss into a fix.
+  const pinViolations = findPinViolations(pins, locale, sourceRaw, finalOutput);
+  if (pinViolations.length > 0) {
+    console.warn(`⚠️  ${pinViolations.length} exact pinned rendering(s) are missing from the output:`);
+    for (const violation of pinViolations) {
+      console.warn(`   ${JSON.stringify(violation.source)} → ${JSON.stringify(violation.expected)}`);
+    }
+  }
+  const conceptSheetUnusedTerms = conceptSheet == null
     ? undefined
-    : findUnusedStyleSheetTerms(styleSheet.sheet, sourceRaw, finalOutput);
-  if (styleSheetUnusedTerms != null && styleSheetUnusedTerms.length > 0) {
-    console.warn(`⚠️  ${styleSheetUnusedTerms.length} style sheet term(s) appear in the source but their target never appears in the output:`);
-    for (const term of styleSheetUnusedTerms) {
+    : findUnusedConceptSheetTerms(conceptSheet.sheet, sourceRaw, finalOutput);
+  if (conceptSheetUnusedTerms != null && conceptSheetUnusedTerms.length > 0) {
+    console.warn(`⚠️  ${conceptSheetUnusedTerms.length} concept sheet term(s) appear in the source but their target never appears in the output:`);
+    for (const term of conceptSheetUnusedTerms) {
       console.warn(`   - "${term.source}" → "${term.target}"`);
     }
   }
@@ -1182,8 +1244,8 @@ async function main() {
     timestamp: runTimestamp,
     chunkReportName,
     chunkReport,
-    styleSheet: styleSheet == null ? undefined : toStyleSheetRef(styleSheet, relativeToRepo),
-    styleSheetUnusedTerms,
+    conceptSheet: conceptSheet == null ? undefined : toConceptSheetRef(conceptSheet, relativeToRepo),
+    conceptSheetUnusedTerms,
   });
 
   if (shouldPublish) {
@@ -1219,7 +1281,7 @@ async function translateArticleChunks(
   chunkSize: string,
   assertActiveRun: () => void,
   promptTuning?: TranslationPromptTuning,
-  styleSheet?: string,
+  conceptSheet?: string,
 ): Promise<{ translatedChunks: Chunk[]; telemetry: Telemetry }> {
   const translatedChunks: Chunk[] = [];
   const telemetry = createTelemetry(llmConfig, chunkSize, chunks.length);
@@ -1234,7 +1296,7 @@ async function translateArticleChunks(
 
     console.log(`🔄 Translating chunk ${i + 1}/${chunks.length}...`);
 
-    const { text, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, durationMs } = await translateChunk(
+    const { text, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, providerCostUsd, providerUpstreamCostUsd, durationMs } = await translateChunk(
       chunk,
       locale,
       llmConfig,
@@ -1244,7 +1306,7 @@ async function translateArticleChunks(
       nextParagraphContext(chunks, i),
       false,
       promptTuning,
-      styleSheet,
+      conceptSheet,
     );
     assertActiveRun();
 
@@ -1254,6 +1316,8 @@ async function translateArticleChunks(
       outputTokens,
       cacheReadTokens,
       cacheWriteTokens,
+      providerCostUsd,
+      providerUpstreamCostUsd,
       durationMs,
     });
 
@@ -1298,7 +1362,8 @@ async function translateFrontmatter(
   llmConfig: LlmConfig,
   isQuiz: boolean,
   promptTuning?: TranslationPromptTuning,
-  styleSheet?: string,
+  conceptSheet?: string,
+  usageSink?: TranslationTelemetry[],
 ): Promise<Record<string, unknown>> {
   const result = omitInheritedTranslatedFrontmatter(normalizeFrontmatterAssetPaths(frontmatter));
 
@@ -1318,6 +1383,7 @@ async function translateFrontmatter(
 
     const model = createOpenRouterChatModel(llmConfig);
     assertNoOutOfCreditMarker();
+    const callStart = performance.now();
     const translation = await generateText({
       model,
       allowSystemInMessages: true,
@@ -1336,7 +1402,7 @@ async function translateFrontmatter(
             cachedText(appendPromptProfile([
               `STABLE FRONTMATTER TRANSLATION CONTRACT (cache this across frontmatter fields):`,
               buildSystemPrompt(locale, isQuiz),
-              ...(styleSheet ? [``, styleSheet] : []),
+              ...(conceptSheet ? [``, conceptSheet] : []),
             ].join("\n"), promptTuning?.appendFrontmatter ?? promptTuning?.appendCachedContext, "TRANSLATION PROMPT PROFILE FRONTMATTER TUNING")),
             {
               type: "text",
@@ -1351,6 +1417,7 @@ async function translateFrontmatter(
       providerOptions: llmConfig.providerOptions,
     });
 
+    usageSink?.push(usageFromResult(translation.usage, Math.round(performance.now() - callStart), translation.providerMetadata));
     result[key] = translation.text.trim();
   }
 

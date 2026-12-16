@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { compile } from "@mdx-js/mdx";
 import {
   assertNestedAssetPaths,
   assertTranslationLength,
@@ -50,9 +51,6 @@ describe("omitInheritedTranslatedFrontmatter", () => {
       date: "2026-01-01",
       modified: "2026-02-01",
       draft: true,
-      unlisted: true,
-      hidden: true,
-      publish: false,
       popularity: 0.7,
       category: "AI",
     })).toEqual({
@@ -64,6 +62,11 @@ describe("omitInheritedTranslatedFrontmatter", () => {
 });
 
 describe("normalizeLocaleImportPaths", () => {
+  test("moves sibling imports to the parent but preserves fenced code examples", () => {
+    const snippet = 'import Chart from "./chart.svg?url";';
+    expect(normalizeLocaleImportPaths(snippet)).toBe('import Chart from "../chart.svg?url";');
+    expect(normalizeLocaleImportPaths('```js\n' + snippet + '\n```')).toBe('```js\n' + snippet + '\n```');
+  });
   test("uses exactly four parent segments for locale imports into src roots", () => {
     expect(normalizeLocaleImportPaths([
       "import Challenge from '../../../components/QuizUI/Challenge';",
@@ -140,15 +143,23 @@ describe("assertNestedAssetPaths", () => {
     expect(() => assertNestedAssetPaths([
       "cover_full_width: ../hero.webp",
       "![Alt](../diagram.webp)",
-      '<img src="../inline.webp" />',
+      '<img src="/images/public.webp" />',
+      '<img src={importedImage.src} />',
     ].join("\n"), "src/content/posts/example/zh/index.mdx")).not.toThrow();
+  });
+
+  test("rejects parent-relative raw HTML images that Astro will leave unresolved", () => {
+    expect(() => assertNestedAssetPaths(
+      '<img alt="Diagram"\n  src = "../diagram.webp" />',
+      "src/content/posts/example/zh/index.mdx",
+    )).toThrow(/Use Markdown image syntax/);
   });
 
   test("ignores illustrative asset filenames inside fenced code blocks", () => {
     expect(() => assertNestedAssetPaths([
       "Some explanation text.",
       "```html",
-      '<img src="image.jpg" alt="Description of image">',
+      '<img src="../image.jpg" alt="Description of image">',
       "```",
     ].join("\n"), "src/content/posts/example/ja/index.mdx")).not.toThrow();
   });
@@ -164,6 +175,17 @@ describe("assertNestedAssetPaths", () => {
 });
 
 describe("normalizeLocalizedCandidateFile", () => {
+  test("recognizes localized sibling SVG imports without adding duplicate bindings", async () => {
+    const source = 'import Chart from "./chart.svg?url";\n\n# Source';
+    const target = "---\ntitle: Translated\n---\n\nimport Chart from '../chart.svg?url';\n\n# Translated";
+    const normalized = normalizeLocalizedCandidateFile(source, target);
+    expect(normalized.match(/import Chart/g)).toHaveLength(1);
+    expect(normalized).toContain("../chart.svg?url");
+    await expect(compile(normalized.replace(/^---[\s\S]*?---\n/, ""))).resolves.toBeDefined();
+    const body = normalizeLocalizedCandidateBody(source, "import Chart from '../chart.svg?url';\n\n# Translated");
+    expect(body.match(/import Chart/g)).toHaveLength(1);
+  });
+
   test("preserves source imports after frontmatter and normalizes locale asset paths", () => {
     expect(normalizeLocalizedCandidateFile(
       [

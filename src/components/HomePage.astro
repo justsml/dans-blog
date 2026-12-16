@@ -9,7 +9,7 @@ import ArticleListSkeleton from "./ArticleListSkeleton.astro";
 import type { ArticlePost } from "../types";
 import omit from "lodash/omit";
 import { getWidePosts, pageSize } from "../shared/pagination";
-import { getListedArchivePosts, sortArchivePosts } from "../shared/archivePagination";
+import { sortArchivePosts } from "../shared/archivePagination";
 import "@/styles/nav.css";
 import "@/styles/global.css";
 import { SITE_SEO_DESCRIPTION, SITE_TITLE } from "../consts.ts";
@@ -22,7 +22,7 @@ const locale = (Astro.props.locale ?? DEFAULT_LOCALE) as Locale;
 const copy = getUiCopy(locale);
 
 let posts = sortArchivePosts(
-  getListedArchivePosts(PostCollections.getPostsForLocale(locale)),
+  PostCollections.getHomePostsForLocale(locale),
   { field: "date", direction: "desc" },
 ).map((p) =>
   omit(p as ArticlePost, [
@@ -30,8 +30,7 @@ let posts = sortArchivePosts(
     "data.cover",
     "data.cover_icon",
   ])
-)
-.filter((p) => !p.data?.unlisted && !p.data?.hidden) as ArticlePost[];
+) as ArticlePost[];
 
 const hasMorePosts = posts.length > pageSize;
 const defaultNextUrl = hasMorePosts
@@ -41,8 +40,8 @@ const defaultNextUrl = hasMorePosts
   : null;
 
 posts = posts.slice(0, pageSize);
-// The first card is the full-width feature, so it never competes for a wide slot.
-const wideSlugs = new Set([...getWidePosts(posts, 1)].map((post) => post.slug));
+// The latest article is always the full-width feature; popular cards after it span two columns.
+const wideSlugs = new Set([...getWidePosts(posts.slice(1))].map((post) => post.slug));
 posts = await Promise.all(posts.map((post, index) => optimizeArticleCardImage(post, index === 0, { wide: wideSlugs.has(post.slug) })));
 const spotlightAfter = 7;
 

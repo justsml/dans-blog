@@ -2,7 +2,7 @@
 title: "Auto-Tune Your LLM Judge"
 subTitle: "Measure the evaluator's variance, then rebuild its prompt from zero."
 date: 2026-08-11
-modified: 2026-09-04
+modified: 2026-11-13
 tags: [ai, llm, agents, evals, prompt-engineering, testing, observability, model-routing, production]
 category: AI
 subCategory: AI Infrastructure
@@ -134,6 +134,8 @@ Call that the decision flip rate: the share of repeated runs whose verdict diffe
 For pairwise evaluators, run both `A/B` and `B/A`. Research has repeatedly found [position bias in LLM judges](https://arxiv.org/abs/2406.07791). Hide the model and provider names too. There is also evidence of [self-preference bias](https://arxiv.org/abs/2410.21819), which is the polite academic way of saying models like answers that sound like them.
 
 ## Build an eval for the evaluator
+
+*Quis custodiet ipsos custodes?* Juvenal asked who guards the guards around 100 AD, and Alan Moore sold the question back to us as a comic book. The engineering answer is less poetic: a labeled test set.
 
 The tuning loop needs known answers. Without them, it can reduce variance by becoming consistently wrong.
 
@@ -286,7 +288,11 @@ Even then, several small binary questions are usually more stable than one overa
 
 Zero variance is easy. An evaluator that always returns `pass` never flips.
 
-It is also useless. So accuracy is a gate, not a term in the score.
+It is also useless.
+
+This is the Auto-Tune problem. The plug-in will snap any singer onto the grid, and it has no opinion about whether they are singing the right song. Pitch-perfect and wrong is still wrong.
+
+So accuracy is a gate, not a term in the score.
 
 Every candidate has to clear the accuracy requirements first. Only then do you compare stability, cost, and latency.
 
