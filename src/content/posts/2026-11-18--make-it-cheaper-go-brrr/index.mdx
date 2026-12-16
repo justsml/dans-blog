@@ -149,6 +149,26 @@ Every method flagged the quality tradeoff. None tried to measure it with test ph
 - **One judge, from one of the two vendors.** It's blind to method and vendor, but it's a Claude model coding Claude's work.
 - **Cost-cutting may be the wrong job for personas.** Claude said so itself: these levers stack instead of competing. A council should earn its keep on tasks with real tradeoffs, where the Architect and the Minimalist should disagree. This task mostly had one answer, and the agents mostly found it.
 
+## Stop giving them vibes; give them beats
+
+The first experiment said "different personas, same question" mostly buys you three versions of the same answer. So I went back to the pizza fixture and changed the brief twice: first, force each persona to open primary docs and cite a fact that changed its plan; second, have the lead hand each persona a distinct question to own before anyone starts. Five runs per provider, scored before the merge.
+
+| Brief | Claude levers across the trio | Codex levers across the trio |
+|---|---:|---:|
+| Original | 8.6 | 5.0 |
+| Open the docs first | 8.6 | 4.2 |
+| Open the docs and own a distinct question | 9.4 | 7.2 |
+
+Opening the docs cut unverified claims on Claude in half (4.5 down to 2.2 per proposal), which is great—and barely moved coverage. Coverage only jumped once each agent had its own beat. Pairwise overlap dropped from 0.7 on Claude and 0.9 on Codex down to about 0.1 on both. Three focused Codex proposals reached 7.2 levers, beating nine pooled proposals from the original brief (5.8).
+
+The catch: the focused run cost $1.20 per trio on Claude versus $0.50 before, and the lead had to read the repo first to carve up the questions—so some of the gain may just be better upfront decomposition. Still, "give each agent a slice it owns" clearly beat "give three agents funny hats." ([Round 2 report](https://github.com/justsml/dans-blog/blob/article/priorities-not-upgrades/experiments/council-eval/runs/loop-02-persistent/report.md))
+
+## Does a council beat a bigger model?
+
+Short answer from a small pilot: not yet, and neither beat a single mid-tier pass by much.
+
+I ran seven feature-planning tickets (graded by hidden acceptance tests) and thirteen code-review cases (with seeded defects) across solo mid-tier, council, and a larger solo model. In review, every arm caught every seeded bug—the council mostly generated extra unmatched findings for a human to triage. In planning, solo mid-tier and the council tied on both providers (97.1% on Claude, 97.6% on Codex); the larger Codex model hit 100% at roughly 5× the planning cost of its council. Seven tasks is too small to bet a budget on, so I'm keeping the default mid-tier until harder fixtures prove otherwise. ([Pilot report](https://github.com/justsml/dans-blog/blob/article/priorities-not-upgrades/experiments/council-eval/runs/pilot-01/report.md))
+
 ## Where I've seen the council earn it
 
 The one place I've watched personas clearly pull their weight is a loop, not a vote. On [DocSlurp/doppler#51](https://github.com/DocSlurp/doppler/pull/51), a 5,500-line change to a PDF parser that reads untrusted files, the instruction was: ask the council to review, fix every Medium-or-higher finding, repeat until a round finds none.
@@ -167,8 +187,9 @@ Eight rounds found at least one High. Most of the fixes deleted code. That's one
 ## Try it on your own work
 
 1. **Run the boring control first.** Ask the same question three times and pool the answers. If your clever setup doesn't beat that, it isn't clever.
-2. **Use personas where they should disagree.** Design choices, risky changes, and review loops, yes. A list of additive cost cuts, probably not.
-3. **Watch the merge.** The merge decides what ships. Have it list what it dropped, and why.
-4. **Ask for the measurement, not just the change.** None of the 30 runs built test photos to check the verdicts didn't get worse. That's the step to add to your prompt.
+2. **Assign distinct questions, not just distinct adjectives.** "You own transaction boundaries; you own retry behavior" beats "be an Architect" every time.
+3. **Use councils where disagreement is the point.** Risky diffs, adversarial inputs, and review loops, yes. A list of additive cost cuts, probably not.
+4. **Watch the merge.** The merge decides what ships. Have it list what it dropped, and why.
+5. **Ask for the measurement, not just the change.** None of the 30 runs built test photos to check the verdicts didn't get worse. That's the step to add to your prompt.
 
 The harness, the Bureau's handbook, and every run's coded results are in [`experiments/council-eval`](https://github.com/justsml/dans-blog/tree/main/experiments/council-eval).

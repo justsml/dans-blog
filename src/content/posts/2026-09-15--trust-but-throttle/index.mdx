@@ -27,7 +27,7 @@ That's the whole job. An agent tuning frontend performance is a very fast hill-c
 
 > Agents are good at performance tuning exactly to the degree your harness can prove them wrong.
 
-It was worth doing. Watching the frame counter by hand in DevTools, the worst of the scrolling went from **about 12 fps at the 99th percentile to a steady 60+**.
+It was worth doing: worst-case scrolling went from **about 12 fps at the 99th percentile to a steady 60+**.
 
 Here's the thing we were tuning — [Emoji Brain](https://adorbs.fun/), a wall of a few hundred selectable cards, every one of them a transparent image, a fraction of them animated:
 
@@ -366,17 +366,29 @@ Why is an image animating before anyone looks at it? Why does scrolling trigger 
 
 Make that the agent's first pass, and the rendering hints usually become unnecessary:
 
-**Stills instead of autoplay.** Pre-generated first-frame stills in the grid, with playback on hover, focus, or tap. Across three traced 30-step scroll runs, [the recorded comparison](https://github.com/justsml/emoji-brain/commit/9ab1f627a36e8d132b5227f12952e29973e6fe9c) shows raster time falling 1,859 → 844 ms, image decoding 440 → 149 ms, and raster tasks 1,228 → 458. The payload for those 92 items went from **5.45 MB to 0.20 MB**, with the animation still one hover away.
+### Stills instead of autoplay
 
-**Hover intent.** With the pointer parked mid-grid, each card crossing under it started an animation download. We added 120 ms of intent; click and keyboard focus stay immediate. The browser test crosses a card for 20 ms and asserts zero animation requests. The measured win is avoided requests, not FPS, and the harness doesn't claim otherwise.
+Pre-generated first-frame stills in the grid, with playback on hover, focus, or tap. Across three traced 30-step scroll runs, [the recorded comparison](https://github.com/justsml/emoji-brain/commit/9ab1f627a36e8d132b5227f12952e29973e6fe9c) shows raster time falling 1,859 → 844 ms, image decoding 440 → 149 ms, and raster tasks 1,228 → 458. The payload for those 92 items went from **5.45 MB to 0.20 MB**, with the animation still one hover away.
 
-**One source of layout.** Switching the Astro island from `client:only="react"` to `client:load` meant the server guessed a container width, then the browser measured the real one and rearranged 350+ cells. We were running two layout engines and they disagreed. CSS Grid with `repeat(auto-fill, minmax(...))` already knew the answer; keyboard navigation reads cell positions only when an arrow key needs the column count. [That work](https://github.com/justsml/emoji-brain/commit/e881fc68011e2d917d394b14b5d60466d6c225cf) recorded grid readiness going from **1,022 → 540 ms** on 4G/half-CPU and **2,328 → 936 ms** on 3G/half-CPU.
+### Hover intent
 
-**Stable props over more memoization.** Cards were memoized; selecting one still re-rendered the others, because the keyboard callback captured the whole selection and changed identity on every selection change. Each cell already knew whether it was selected; passing that flag into a stable handler fixed it. In the three-card regression fixture, toggling one card went from rendering three to rendering one. Render counts aren't milliseconds, but they're cheap, fast, and falsifiable — good evidence that an action stopped recruiting unrelated work.
+With the pointer parked mid-grid, each card crossing under it started an animation download. We added 120 ms of intent; click and keyboard focus stay immediate. The browser test crosses a card for 20 ms and asserts zero animation requests. The measured win is avoided requests, not FPS, and the harness doesn't claim otherwise.
 
-**Persistence after paint.** Selection state updates immediately; `JSON.stringify` and `localStorage.setItem` are deferred via [`requestIdleCallback`](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback) with a one-second timeout and a 250 ms fallback, flushed on `pagehide`, hidden visibility, and unmount. Our first version had a race — change a selection, reload immediately, lose it — fixed by capturing the committed value in a layout effect. The test that caught it does exactly that: change, reload, assert. Idle scheduling doesn't make a synchronous write interruptible; it just stops it from landing mid-gesture.
+### One source of layout
 
-**Work off the thread, then check the thread anyway.** Bulk export runs in a [worker](https://github.com/justsml/emoji-brain/blob/ce5f61f/src/lib/exportCore.ts): four concurrent fetches, ZIP `STORE` mode because the WebPs are already compressed, progress messages throttled to ~4/second, results transferred as an `ArrayBuffer`. Moving work off the main thread is the start, not the finish — the September 11 export runs still showed 50 ms p95 frame gaps and a 507 ms main-thread task on 3G. A generated script converting a 9.6 MB payload in one `Uint8Array.from(atob(...))` pass was the culprit:
+Switching the Astro island from `client:only="react"` to `client:load` meant the server guessed a container width, then the browser measured the real one and rearranged 350+ cells. We were running two layout engines and they disagreed. CSS Grid with `repeat(auto-fill, minmax(...))` already knew the answer; keyboard navigation reads cell positions only when an arrow key needs the column count. [That work](https://github.com/justsml/emoji-brain/commit/e881fc68011e2d917d394b14b5d60466d6c225cf) recorded grid readiness going from **1,022 → 540 ms** on 4G/half-CPU and **2,328 → 936 ms** on 3G/half-CPU.
+
+### Stable props over more memoization
+
+Cards were memoized, yet selecting one still re-rendered the others because the keyboard callback captured the whole selection and changed identity on every toggle. Passing a per-cell selected flag into a stable handler dropped the three-card regression fixture from three renders to one—cheap, fast, falsifiable proof that an action stopped recruiting unrelated work.
+
+### Persistence after paint
+
+Selection updates immediately; `JSON.stringify` and `localStorage.setItem` wait for [`requestIdleCallback`](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback) (with a 1s timeout, 250 ms fallback, and flush on `pagehide`/unmount). Our first version lost state on an immediate reload—fixed by capturing the committed value in a layout effect, with a change-reload-assert test to lock it in.
+
+### Work off the thread, then check the thread anyway
+
+Bulk export runs in a [worker](https://github.com/justsml/emoji-brain/blob/ce5f61f/src/lib/exportCore.ts): four concurrent fetches, ZIP `STORE` mode because the WebPs are already compressed, progress messages throttled to ~4/second, results transferred as an `ArrayBuffer`. Moving work off the main thread is the start, not the finish — the September 11 export runs still showed 50 ms p95 frame gaps and a 507 ms main-thread task on 3G. A generated script converting a 9.6 MB payload in one `Uint8Array.from(atob(...))` pass was the culprit:
 
 | Conversion | Elapsed | Largest frame gap |
 | --- | ---: | ---: |
